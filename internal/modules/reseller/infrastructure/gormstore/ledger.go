@@ -5,13 +5,84 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
+	"github.com/dujiao-next/internal/shared/money"
 
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ClaimOrderEmail 通过条件更新抢占一条新流水。失败或进程中断时在租期后重试。
+// 通知更新不改流水的业务时间；历史流水和提现拆分的 email_next_at 均为空。
+func (r *Store) ClaimOrderEmail(now time.Time) (uint, int, error) {
+	var row resellerdomain.LedgerEntry
+	result := r.db.Select("id", "email_attempts").
+		Where("email_next_at <= ? AND deleted_at IS NULL", now).
+		Order("email_next_at, id").Limit(1).Find(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return 0, 0, result.Error
+	}
+	attempt := row.EmailAttempts + 1
+	var retryAt *time.Time
+	if attempt < 5 {
+		at := now.Add(time.Minute * 2 << (attempt - 1))
+		retryAt = &at
+	}
+	result = r.db.Model(&resellerdomain.LedgerEntry{}).
+		Where("id = ? AND email_attempts = ? AND email_next_at <= ? AND deleted_at IS NULL", row.ID, row.EmailAttempts, now).
+		UpdateColumns(map[string]any{"email_attempts": attempt, "email_next_at": retryAt})
+	if result.Error != nil || result.RowsAffected == 0 {
+		return 0, 0, result.Error
+	}
+	return row.ID, attempt, nil
+}
+
+func (r *Store) GetOrderEmail(id uint) (*resellercontract.OrderEmail, error) {
+	var row struct {
+		resellercontract.OrderEmail
+		Type         string
+		Amount       money.Amount
+		MetadataJSON jsonmap.JSON `gorm:"type:json"`
+	}
+	result := r.db.Table("reseller_ledger_entries AS l").
+		Select("l.type, l.amount, l.currency, l.available_at, l.metadata_json, o.order_no, s.domain, s.base_amount, s.reseller_amount, s.profit_amount, u.email, u.locale").
+		Joins("JOIN orders o ON o.id = l.order_id AND o.reseller_id = l.reseller_id AND o.deleted_at IS NULL").
+		Joins("JOIN reseller_order_snapshots s ON s.order_id = l.order_id AND s.reseller_id = l.reseller_id AND s.deleted_at IS NULL").
+		Joins("JOIN reseller_profiles p ON p.id = l.reseller_id AND p.user_id = s.reseller_user_id AND p.deleted_at IS NULL").
+		Joins("JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL").
+		Where("l.id = ? AND l.deleted_at IS NULL AND l.email_sent_at IS NULL", id).
+		Where("p.status = ? AND u.status = ? AND u.email_verified_at IS NOT NULL", resellerdomain.ProfileStatusActive, constants.UserStatusActive).
+		Where("p.order_email_disabled = ? AND (p.order_email_enabled_at IS NULL OR l.created_at >= p.order_email_enabled_at)", false).
+		Scan(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	switch row.Type {
+	case resellerdomain.LedgerTypeOrderProfit:
+		if row.AvailableAt == nil {
+			return nil, nil
+		}
+	case resellerdomain.LedgerTypeRefundDeduct:
+		row.RefundAmount, _ = row.MetadataJSON["refund_amount"].(string)
+		row.Deduction = money.FromDecimal(row.Amount.Decimal.Abs())
+		if row.RefundAmount == "" {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+	return &row.OrderEmail, nil
+}
+
+func (r *Store) FinishOrderEmail(id uint, attempt int, sentAt *time.Time) error {
+	return r.db.Model(&resellerdomain.LedgerEntry{}).
+		Where("id = ? AND email_attempts = ?", id, attempt).
+		UpdateColumns(map[string]any{"email_next_at": nil, "email_sent_at": sentAt}).Error
+}
 
 // CreateLedgerEntryIfNotExists 按幂等键创建分销账务流水。
 func (r *Store) CreateLedgerEntryIfNotExists(entry *resellerdomain.LedgerEntry) (bool, error) {
@@ -202,7 +273,7 @@ func (r *Store) UpdateLedgerEntry(entry *resellerdomain.LedgerEntry) error {
 	entry.UpdatedAt = time.Now()
 	return r.db.Model(&resellerdomain.LedgerEntry{}).
 		Where("id = ? AND deleted_at IS NULL", entry.ID).
-		Select("*").
+		Select("*").Omit("EmailNextAt", "EmailAttempts", "EmailSentAt").
 		Updates(entry).Error
 }
 

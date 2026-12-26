@@ -3,6 +3,7 @@ package gormstore
 import (
 	"errors"
 	"strings"
+	"time"
 
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
@@ -67,8 +68,20 @@ func (r *Store) UpdateProfile(profile *resellerdomain.Profile) error {
 	}
 	return r.db.Model(&resellerdomain.Profile{}).
 		Where("id = ? AND deleted_at IS NULL", profile.ID).
-		Select("*").
+		Select("*").Omit("OrderEmailDisabled", "OrderEmailEnabledAt").
 		Updates(profile).Error
+}
+
+func (r *Store) UpdateActiveProfileOrderEmail(userID uint, enabled bool) (bool, error) {
+	updates := map[string]any{"order_email_disabled": !enabled}
+	if enabled {
+		// 重新开启不补发关闭期间的流水。幂等保存时保留原时间。
+		updates["order_email_enabled_at"] = gorm.Expr("CASE WHEN order_email_disabled THEN ? ELSE order_email_enabled_at END", time.Now())
+	}
+	result := r.db.Model(&resellerdomain.Profile{}).
+		Where("user_id = ? AND status = ? AND deleted_at IS NULL", userID, resellerdomain.ProfileStatusActive).
+		Updates(updates)
+	return result.RowsAffected != 0, result.Error
 }
 
 // UpdateActiveProfileDefaultMarkup 在同一次写入中校验归属、状态和当前封顶。

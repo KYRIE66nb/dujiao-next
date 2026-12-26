@@ -69,6 +69,7 @@ type ResellerManagementProfileResp struct {
 	ApplyReason          string     `json:"apply_reason,omitempty"`
 	RejectReason         string     `json:"reject_reason,omitempty"`
 	DefaultMarkupPercent string     `json:"default_markup_percent"`
+	OrderEmailEnabled    bool       `json:"order_email_enabled"`
 	MaxMarkupPercent     string     `json:"max_markup_percent"`
 	SettlementStatus     string     `json:"settlement_status"`
 	ReviewedAt           *time.Time `json:"reviewed_at,omitempty"`
@@ -256,6 +257,7 @@ func NewResellerManagementProfileResp(profile *resellerdomain.Profile) *Reseller
 		ApplyReason:          profile.ApplyReason,
 		RejectReason:         profile.RejectReason,
 		DefaultMarkupPercent: profile.DefaultMarkupPercent.String(),
+		OrderEmailEnabled:    !profile.OrderEmailDisabled,
 		MaxMarkupPercent:     profile.MaxMarkupPercent.String(),
 		SettlementStatus:     profile.SettlementStatus,
 		ReviewedAt:           profile.ReviewedAt,

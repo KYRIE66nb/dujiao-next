@@ -217,6 +217,7 @@ export interface ResellerProfileSummaryData {
 export interface ResellerManagementProfileData {
     id: number
     status: string
+    order_email_enabled?: boolean
     apply_reason?: string
     reject_reason?: string
     default_markup_percent: string

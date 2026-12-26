@@ -62,6 +62,9 @@ func registerPeriodicTasks(scheduler *asynq.Scheduler, consumer *jobconsumer.Con
 		}
 	}
 	if consumer.ResellerAccountingLedger != nil {
+		if _, err := scheduler.Register("@every 15s", queue.NewResellerOrderEmailsTask(), asynq.Queue(queue.DefaultQueue), asynq.MaxRetry(0)); err != nil {
+			logger.Warnw("scheduler_register_reseller_order_emails_failed", "error", err)
+		}
 		task := queue.NewResellerConfirmLedgerTask()
 		entryID, err := scheduler.Register("@every 1m", task, asynq.Queue(queue.DefaultQueue))
 		if err != nil {

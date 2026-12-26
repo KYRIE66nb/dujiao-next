@@ -6,8 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dujiao-next/internal/i18n"
 	"github.com/dujiao-next/internal/logger"
+	notificationcontract "github.com/dujiao-next/internal/modules/notification/contract"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/queue"
+	"github.com/dujiao-next/internal/telegramidentity"
 
 	"github.com/hibiken/asynq"
 )
@@ -80,6 +84,63 @@ func (c *Consumer) handleResellerConfirmLedger(_ context.Context, _ *asynq.Task)
 	}
 	logger.Debugw("worker_reseller_confirm_ledger_ok", "affected", affected)
 	return nil
+}
+
+func (c *Consumer) handleResellerOrderEmails(ctx context.Context, _ *asynq.Task) error {
+	if c == nil || c.Container == nil || c.ResellerStore == nil || c.SettingService == nil || c.EmailSender == nil || c.Config == nil {
+		return nil
+	}
+	return deliverResellerEmails(ctx, c.ResellerStore, c.EmailSender, func() (bool, error) {
+		cfg, err := c.SettingService.GetSMTPSetting(c.Config.Email)
+		return c.Config.Reseller.Enabled && cfg.Enabled && cfg.OrderNotificationEnabled, err
+	})
+}
+
+func deliverResellerEmails(ctx context.Context, store resellercontract.OrderEmailStore, sender notificationcontract.EmailSender, enabled func() (bool, error)) error {
+	for range 20 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		id, attempt, err := store.ClaimOrderEmail(time.Now())
+		if err != nil || id == 0 {
+			return err
+		}
+		ok, err := enabled()
+		if err != nil {
+			return err
+		}
+		var msg *resellercontract.OrderEmail
+		if ok {
+			msg, err = store.GetOrderEmail(id)
+			if err != nil {
+				return err
+			}
+		}
+		var sentAt *time.Time
+		if msg != nil && strings.TrimSpace(msg.Email) != "" && !telegramidentity.IsPlaceholderEmail(msg.Email) {
+			subject, body := resellerEmailText(msg)
+			if err := sender.SendCustomEmail(msg.Email, subject, body); err != nil {
+				logger.Warnw("reseller_order_email_failed", "ledger_id", id, "attempt", attempt)
+				continue
+			}
+			now := time.Now()
+			sentAt = &now
+		}
+		if err := store.FinishOrderEmail(id, attempt, sentAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func resellerEmailText(msg *resellercontract.OrderEmail) (string, string) {
+	if msg.RefundAmount != "" {
+		return i18n.Sprintf(msg.Locale, "email.reseller_refund_subject", msg.OrderNo),
+			i18n.Sprintf(msg.Locale, "email.reseller_refund", msg.Domain, msg.OrderNo, msg.RefundAmount, msg.Currency, msg.Deduction.String(), msg.Currency)
+	}
+	return i18n.Sprintf(msg.Locale, "email.reseller_paid_subject", msg.OrderNo),
+		i18n.Sprintf(msg.Locale, "email.reseller_paid", msg.Domain, msg.OrderNo, msg.ResellerAmount.String(), msg.Currency,
+			msg.BaseAmount.String(), msg.Currency, msg.ProfitAmount.String(), msg.Currency, msg.AvailableAt.Local().Format("2006-01-02 15:04:05 -07:00"))
 }
 
 // handleReconciliationRun 处理对账任务执行。

@@ -183,6 +183,7 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 		Currency:    strings.TrimSpace(snapshot.Currency),
 		Status:      deductStatus,
 		AvailableAt: deductAvailableAt,
+		EmailNextAt: &now,
 		MetadataJSON: jsonmap.JSON{
 			"refund_record_id":       refundRecord.ID,
 			"refund_type":            refundRecord.Type,

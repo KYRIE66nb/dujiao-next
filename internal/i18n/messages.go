@@ -16,6 +16,10 @@ const (
 
 var messages = map[string]map[string]string{
 	LocaleZH: {
+		"email.reseller_paid_subject":                    "分销订单已支付｜%s",
+		"email.reseller_refund_subject":                  "分销订单退款扣减｜%s",
+		"email.reseller_paid":                            "店铺：%s\n订单号：%s\n成交金额：%s %s\n供货金额：%s %s\n本单收益：+%s %s\n预计可用时间：%s\n\n可在分销中心 → 店铺设置中关闭订单邮件通知。",
+		"email.reseller_refund":                          "店铺：%s\n订单号：%s\n本次退款：%s %s\n扣减收益：-%s %s\n\n可在分销中心 → 店铺设置中关闭订单邮件通知。",
 		"error.admin_api_token_ip_whitelist":             "IP 白名单最多 100 项，每项须为有效的 IPv4、IPv6 地址或 CIDR",
 		"error.admin_api_token_ip_forbidden":             "当前来源 IP 不在此 Token 的白名单内",
 		"error.admin_api_token_input":                    "Token 名称须为 1–80 个字符，到期时间须在未来 365 天内",
@@ -414,6 +418,10 @@ var messages = map[string]map[string]string{
 		"error.invalid_product_status":              "无效的商品状态参数",
 	},
 	LocaleTW: {
+		"email.reseller_paid_subject":                    "分銷訂單已付款｜%s",
+		"email.reseller_refund_subject":                  "分銷訂單退款扣減｜%s",
+		"email.reseller_paid":                            "店鋪：%s\n訂單編號：%s\n成交金額：%s %s\n供貨金額：%s %s\n本單收益：+%s %s\n預計可用時間：%s\n\n可在分銷中心 → 店鋪設定中關閉訂單郵件通知。",
+		"email.reseller_refund":                          "店鋪：%s\n訂單編號：%s\n本次退款：%s %s\n扣減收益：-%s %s\n\n可在分銷中心 → 店鋪設定中關閉訂單郵件通知。",
 		"error.admin_api_token_ip_whitelist":             "IP 白名單最多 100 項，每項須為有效的 IPv4、IPv6 位址或 CIDR",
 		"error.admin_api_token_ip_forbidden":             "目前來源 IP 不在此 Token 的白名單內",
 		"error.admin_api_token_input":                    "Token 名稱須為 1–80 個字元，到期時間須在未來 365 天內",
@@ -812,6 +820,10 @@ var messages = map[string]map[string]string{
 		"error.invalid_product_status":              "無效的商品狀態參數",
 	},
 	LocaleEN: {
+		"email.reseller_paid_subject":                    "Reseller order paid | %s",
+		"email.reseller_refund_subject":                  "Reseller refund deduction | %s",
+		"email.reseller_paid":                            "Store: %s\nOrder: %s\nSale: %s %s\nSupply cost: %s %s\nEarnings: +%s %s\nExpected availability: %s\n\nTurn off order emails in Reseller Center → Store settings.",
+		"email.reseller_refund":                          "Store: %s\nOrder: %s\nRefund: %s %s\nEarnings deducted: -%s %s\n\nTurn off order emails in Reseller Center → Store settings.",
 		"error.admin_api_token_ip_whitelist":             "The IP allowlist accepts up to 100 valid IPv4/IPv6 addresses or CIDR ranges",
 		"error.admin_api_token_ip_forbidden":             "The source IP is not allowed by this token",
 		"error.admin_api_token_input":                    "Token names must contain 1–80 characters and expiry must be within the next 365 days",

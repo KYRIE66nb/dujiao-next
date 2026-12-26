@@ -22,6 +22,9 @@ type LedgerEntry struct {
 	MetadataJSON      jsonmap.JSON `gorm:"type:json" json:"metadata_json"`
 	Status            string       `gorm:"type:varchar(32);not null;index" json:"status"`
 	AvailableAt       *time.Time   `gorm:"index" json:"available_at,omitempty"`
+	EmailNextAt       *time.Time   `gorm:"index" json:"-"`
+	EmailAttempts     int          `gorm:"not null;default:0" json:"-"`
+	EmailSentAt       *time.Time   `json:"-"`
 	WithdrawRequestID *uint        `gorm:"index" json:"withdraw_request_id,omitempty"`
 	Remark            string       `gorm:"type:text" json:"remark,omitempty"`
 	CreatedAt         time.Time    `gorm:"index" json:"created_at"`

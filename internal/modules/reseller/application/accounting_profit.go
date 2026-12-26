@@ -86,6 +86,7 @@ func (s *AccountingLedgerService) PostOrderProfit(store resellercontract.Account
 		MetadataJSON:   metadata,
 		Status:         resellerdomain.LedgerStatusPendingConfirm,
 		AvailableAt:    &availableAt,
+		EmailNextAt:    &now,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}

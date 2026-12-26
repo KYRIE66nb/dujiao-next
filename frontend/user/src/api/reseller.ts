@@ -12,6 +12,7 @@ import type {
 
 export const resellerAPI = {
     managementProfile: () => userApi.get('/reseller/profile'),
+    updateOrderEmail: (enabled: boolean) => userApi.put('/reseller/profile/order-email', { enabled }),
     updateDefaultMarkup: (data: ResellerDefaultMarkupPayload) => userApi.put('/reseller/profile/default-markup', data),
     apply: (data: ResellerApplyPayload) => userApi.post('/reseller/apply', data),
     domains: () => userApi.get('/reseller/domains'),

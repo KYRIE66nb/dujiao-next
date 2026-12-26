@@ -107,6 +107,8 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 				return err
 			}
 			remainRow := row
+			// 提现拆分不是新订单，不继承原流水的邮件任务。
+			remainRow.EmailNextAt, remainRow.EmailSentAt, remainRow.EmailAttempts = nil, nil, 0
 			remainRow.ID = 0
 			remainRow.Amount = money.FromDecimal(remainAmount)
 			remainRow.Status = resellerdomain.LedgerStatusAvailable

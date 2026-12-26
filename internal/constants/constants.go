@@ -392,6 +392,7 @@ const (
 	TaskAffiliateConfirmCommissions = "affiliate:confirm_commissions"
 	TaskAffiliateOrderPaid          = "affiliate:order_paid"
 	TaskResellerConfirmLedger       = "reseller:confirm_ledger"
+	TaskResellerOrderEmails         = "reseller:order_emails"
 	TaskProcurementSubmit           = "procurement:submit"
 	TaskProcurementPollStatus       = "procurement:poll_status"
 	TaskProcurementSyncAccepted     = "procurement:sync_accepted"

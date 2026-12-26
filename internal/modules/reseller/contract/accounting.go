@@ -4,6 +4,7 @@ import (
 	"time"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"github.com/dujiao-next/internal/shared/money"
 
 	"github.com/shopspring/decimal"
 )
@@ -12,6 +13,21 @@ const (
 	WithdrawDisabledReasonProfileInactive       = "profile_inactive"
 	WithdrawDisabledReasonSettlementUnavailable = "settlement_unavailable"
 )
+
+// OrderEmail 仅提供收件分销商及邮件所需的订单摘要。
+type OrderEmail struct {
+	Email, Locale, OrderNo, Domain, Currency string
+	BaseAmount, ResellerAmount, ProfitAmount money.Amount
+	AvailableAt                              *time.Time
+	RefundAmount                             string
+	Deduction                                money.Amount
+}
+
+type OrderEmailStore interface {
+	ClaimOrderEmail(now time.Time) (id uint, attempt int, err error)
+	GetOrderEmail(id uint) (*OrderEmail, error)
+	FinishOrderEmail(id uint, attempt int, sentAt *time.Time) error
+}
 
 // AdminLedgerListFilter 管理端账务流水列表过滤条件。
 type AdminLedgerListFilter struct {

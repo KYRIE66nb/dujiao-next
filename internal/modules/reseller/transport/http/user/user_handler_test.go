@@ -31,6 +31,14 @@ func (s managementStub) GetUserManagementSnapshot(userID uint) (*resellerdomain.
 	return s.profile, s.domains, s.canApply, s.err
 }
 
+func (s managementStub) UpdateUserOrderEmail(userID uint, enabled bool) error {
+	if s.profile == nil || s.profile.UserID != userID {
+		return resellercontract.ErrNotOpened
+	}
+	s.profile.OrderEmailDisabled = !enabled
+	return s.err
+}
+
 func (s managementStub) UpdateUserDefaultMarkup(userID uint, value string) (*resellerdomain.Profile, error) {
 	return s.profile, s.err
 }
@@ -84,6 +92,23 @@ func newUserHandlerTestContext(method, path string, body []byte, userID uint) (*
 	c.Request = req
 	c.Set("user_id", userID)
 	return c, recorder
+}
+
+func TestOrderEmailUsesSessionOwnerAndRequiresExplicitBoolean(t *testing.T) {
+	profile := &resellerdomain.Profile{UserID: 7}
+	h := NewUserHandler(managementStub{profile: profile}, siteConfigStub{}, uploadStub{})
+	for _, body := range []string{`{}`, `{"enabled":null}`, `{"enabled":"false"}`} {
+		c, _ := newUserHandlerTestContext(http.MethodPut, "/reseller/profile/order-email", []byte(body), 7)
+		h.UpdateOrderEmail(c)
+		if profile.OrderEmailDisabled {
+			t.Fatalf("invalid setting accepted: %s", body)
+		}
+	}
+	c, rec := newUserHandlerTestContext(http.MethodPut, "/reseller/profile/order-email", []byte(`{"user_id":9,"enabled":false}`), 7)
+	h.UpdateOrderEmail(c)
+	if !profile.OrderEmailDisabled || !strings.Contains(rec.Body.String(), `"order_email_enabled":false`) {
+		t.Fatalf("expected opt-out for authenticated user: %s", rec.Body.String())
+	}
 }
 
 func TestUserHandlerApplyAndSnapshot(t *testing.T) {

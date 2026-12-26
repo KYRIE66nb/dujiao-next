@@ -68,6 +68,7 @@ type ManagementStore interface {
 	CreateProfile(profile *resellerdomain.Profile) error
 	UpdateProfile(profile *resellerdomain.Profile) error
 	UpdateActiveProfileDefaultMarkup(userID uint, markup money.Amount) (bool, error)
+	UpdateActiveProfileOrderEmail(userID uint, enabled bool) (bool, error)
 	ListDomainsByResellerID(resellerID uint) ([]resellerdomain.Domain, error)
 	UpsertDomain(domain resellerdomain.Domain) (*resellerdomain.Domain, error)
 	GetDomainByID(id uint) (*resellerdomain.Domain, error)

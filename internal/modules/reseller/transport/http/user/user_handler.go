@@ -20,6 +20,7 @@ import (
 type ManagementService interface {
 	GetUserManagementSnapshot(userID uint) (*resellerdomain.Profile, []resellerdomain.Domain, bool, error)
 	UpdateUserDefaultMarkup(userID uint, value string) (*resellerdomain.Profile, error)
+	UpdateUserOrderEmail(userID uint, enabled bool) error
 	ApplyUserReseller(userID uint, input resellermodule.ResellerApplyInput) (*resellerdomain.Profile, error)
 	SubmitUserCustomDomain(userID uint, rawDomain string) (*resellerdomain.Domain, error)
 }
@@ -90,6 +91,25 @@ func (h *UserHandler) GetManagementSnapshot(c *gin.Context) {
 		return
 	}
 	response.Success(c, dto.NewResellerManagementSnapshotResp(profile, domains, canApply))
+}
+
+func (h *UserHandler) UpdateOrderEmail(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	if err := h.management.UpdateUserOrderEmail(uid, *req.Enabled); err != nil {
+		respondUserManagementError(c, err, "error.save_failed")
+		return
+	}
+	response.Success(c, gin.H{"order_email_enabled": *req.Enabled})
 }
 
 // UpdateDefaultMarkup 保存当前分销商的默认加价。

@@ -74,6 +74,20 @@ func (s *ManagementService) GetUserManagementSnapshot(userID uint) (*resellerdom
 // Matches the precision of the decimal(10,2) profile column.
 var defaultMarkupFormat = regexp.MustCompile(`^[0-9]{1,8}(\.[0-9]{1,2})?$`)
 
+func (s *ManagementService) UpdateUserOrderEmail(userID uint, enabled bool) error {
+	if s == nil || s.store == nil || !s.cfg.Enabled || userID == 0 {
+		return resellercontract.ErrNotOpened
+	}
+	updated, err := s.store.UpdateActiveProfileOrderEmail(userID, enabled)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return resellercontract.ErrProfileInactive
+	}
+	return nil
+}
+
 func (s *ManagementService) UpdateUserDefaultMarkup(userID uint, value string) (*resellerdomain.Profile, error) {
 	if s == nil || s.store == nil || !s.cfg.Enabled || userID == 0 {
 		return nil, resellercontract.ErrNotOpened

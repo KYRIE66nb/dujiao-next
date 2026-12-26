@@ -1506,6 +1506,13 @@
       "title": "店鋪設定",
       "description": "配置分銷站名稱、公告、客服資訊、導航和基礎樣式。",
       "previewStore": "預覽站點",
+      "orderEmail": {
+        "title": "分銷訂單郵件通知",
+        "hint": "訂單產生收益或退款扣減收益時，通知將傳送至你已驗證的註冊信箱。",
+        "enabled": "已開啟郵件通知",
+        "disabled": "已關閉郵件通知",
+        "failed": "儲存失敗，請重試。"
+      },
       "cards": {
         "brand": "品牌",
         "noSiteName": "未配置站點名稱",

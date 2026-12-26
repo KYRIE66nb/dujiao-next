@@ -26,6 +26,7 @@ const (
 	TaskAffiliateOrderPaid = constants.TaskAffiliateOrderPaid
 	// TaskResellerConfirmLedger 分销商账务到期确认任务
 	TaskResellerConfirmLedger = constants.TaskResellerConfirmLedger
+	TaskResellerOrderEmails   = constants.TaskResellerOrderEmails
 	// TaskUpstreamSyncStock 上游库存同步任务
 	TaskUpstreamSyncStock = constants.TaskUpstreamSyncStock
 	// TaskProcurementSubmit 采购提交任务
@@ -166,6 +167,10 @@ func NewNotificationInventoryAlertCheckTask() (*asynq.Task, error) {
 // NewAffiliateConfirmCommissionsTask 创建佣金到期确认任务
 func NewAffiliateConfirmCommissionsTask() *asynq.Task {
 	return asynq.NewTask(TaskAffiliateConfirmCommissions, nil)
+}
+
+func NewResellerOrderEmailsTask() *asynq.Task {
+	return asynq.NewTask(TaskResellerOrderEmails, nil)
 }
 
 // NewResellerConfirmLedgerTask 创建分销商账务到期确认任务。

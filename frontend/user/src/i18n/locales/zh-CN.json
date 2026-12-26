@@ -1454,6 +1454,13 @@
       "title": "店铺设置",
       "description": "配置分销站名称、公告、客服信息、导航和基础样式。",
       "previewStore": "预览站点",
+      "orderEmail": {
+        "title": "分销订单邮件通知",
+        "hint": "订单产生收益或退款扣减收益时，通知将发送到你已验证的注册邮箱。",
+        "enabled": "已开启邮件通知",
+        "disabled": "已关闭邮件通知",
+        "failed": "保存失败，请重试。"
+      },
       "cards": {
         "brand": "品牌",
         "noSiteName": "未配置站点名称",

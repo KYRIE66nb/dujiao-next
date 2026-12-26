@@ -11,7 +11,7 @@
             {{ t('resellerConsole.site.previewStore') }}
           </a>
         </Button>
-        <Button type="button" variant="outline" size="sm" :disabled="loading" @click="initialize">
+        <Button type="button" variant="outline" size="sm" :disabled="loading || emailSaving" @click="initialize">
           <RotateCw class="h-4 w-4" />
           {{ t('orders.filters.refresh') }}
         </Button>
@@ -57,6 +57,25 @@
       </Card>
     </div>
 
+    <Card v-if="profile?.status === RESELLER_PROFILE_STATUS_ACTIVE && profile.order_email_enabled !== undefined" class="p-5">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <h2 id="order-email-title" class="text-sm font-bold text-foreground">{{ t('resellerConsole.site.orderEmail.title') }}</h2>
+          <p id="order-email-hint" class="mt-1 text-sm text-muted-foreground">{{ t('resellerConsole.site.orderEmail.hint') }}</p>
+          <p v-if="emailFeedback" role="status" class="mt-1 text-sm" :class="emailFeedback === 'failed' ? 'text-destructive' : 'text-success'">
+            {{ t('resellerConsole.site.orderEmail.' + emailFeedback) }}
+          </p>
+        </div>
+        <Switch
+          aria-labelledby="order-email-title"
+          aria-describedby="order-email-hint"
+          :model-value="profile.order_email_enabled"
+          :disabled="loading || emailSaving"
+          @update:model-value="saveOrderEmail"
+        />
+      </div>
+    </Card>
+
     <Card class="p-5">
       <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -84,6 +103,7 @@ import { resellerAPI } from '../../api'
 import type { ResellerDomainData, ResellerSiteConfigSnapshotData } from '../../api/types'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Switch } from '@/components/ui/switch'
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
 import ResellerStatusBadge from '../../components/reseller-console/ResellerStatusBadge.vue'
 import ResellerSiteConfigPanel from '../../components/reseller/ResellerSiteConfigPanel.vue'
@@ -91,12 +111,30 @@ import { useResellerProfile } from '../../composables/reseller/useResellerProfil
 import {
   RESELLER_DOMAIN_STATUS_ACTIVE,
   RESELLER_DOMAIN_VERIFICATION_VERIFIED,
+  RESELLER_PROFILE_STATUS_ACTIVE,
 } from '../../constants/reseller'
 import { isResellerSiteSeoConfigured } from '../../utils/resellerSiteConfig'
 
 const { t } = useI18n()
 const { snapshot: profileSnapshot, load: loadProfile } = useResellerProfile()
 const loading = ref(false)
+const profile = computed(() => profileSnapshot.value?.profile)
+const emailSaving = ref(false)
+const emailFeedback = ref<'' | 'enabled' | 'disabled' | 'failed'>('')
+const saveOrderEmail = async (enabled: boolean) => {
+  if (!profile.value || loading.value || emailSaving.value) return
+  emailSaving.value = true
+  emailFeedback.value = ''
+  try {
+    const response = await resellerAPI.updateOrderEmail(enabled)
+    profile.value.order_email_enabled = response.data.data.order_email_enabled
+    emailFeedback.value = profile.value.order_email_enabled ? 'enabled' : 'disabled'
+  } catch {
+    emailFeedback.value = 'failed'
+  } finally {
+    emailSaving.value = false
+  }
+}
 const siteSnapshot = ref<ResellerSiteConfigSnapshotData | null>(null)
 
 const isActiveVerifiedDomain = (domain: ResellerDomainData) =>
@@ -128,6 +166,7 @@ const loadSiteConfig = async () => {
 }
 
 const initialize = async () => {
+  emailFeedback.value = ''
   loading.value = true
   try {
     await Promise.all([loadProfile(), loadSiteConfig()])
