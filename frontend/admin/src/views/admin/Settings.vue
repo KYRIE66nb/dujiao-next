@@ -15,7 +15,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { notifyError, notifySuccess } from '@/utils/notify'
 import { applySiteIcon } from '@/utils/favicon'
 import { getImageUrl } from '@/utils/image'
-import { orderEmailSceneKeys } from '@/utils/orderEmailTemplates'
+import { orderEmailSceneKeys, type OrderEmailSceneTemplate, type ResellerEmailScene } from '@/utils/orderEmailTemplates'
 import MediaPicker from '@/components/admin/MediaPicker.vue'
 import SettingsSMTPTab from './components/SettingsSMTPTab.vue'
 import SettingsCaptchaTab from './components/SettingsCaptchaTab.vue'
@@ -305,7 +305,10 @@ const orderEmailTemplateData = reactive({
     delivered_with_content: createOrderEmailSceneTemplate(),
     refunded: createOrderEmailSceneTemplate(),
     partially_refunded: createOrderEmailSceneTemplate(),
+    reseller_paid: createOrderEmailSceneTemplate(),
+    reseller_refund: createOrderEmailSceneTemplate(),
   },
+  reseller_defaults: {} as Partial<Record<ResellerEmailScene, OrderEmailSceneTemplate>>,
   guest_tip: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' } as Record<typeof supportedLanguages[number], string>,
 })
 
@@ -573,6 +576,7 @@ const fetchSettings = async () => {
 
     if (orderEmailTmplRes.data && orderEmailTmplRes.data.data) {
       const tmplData = orderEmailTmplRes.data.data as Record<string, unknown>
+      orderEmailTemplateData.reseller_defaults = (tmplData.reseller_defaults || {}) as typeof orderEmailTemplateData.reseller_defaults
       const templates = tmplData.templates as Record<string, unknown> | undefined
       if (templates) {
         orderEmailSceneKeys.forEach((key) => {

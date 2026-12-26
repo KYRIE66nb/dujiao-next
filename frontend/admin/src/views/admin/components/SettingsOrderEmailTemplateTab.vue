@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,14 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { notifyError, notifySuccess } from '@/utils/notify'
-import { orderEmailSceneKeys } from '@/utils/orderEmailTemplates'
+import {
+  orderEmailSceneKeys as sceneKeys,
+  previewResellerEmail,
+  resellerExamples,
+  type OrderEmailScene as SceneKey,
+  type OrderEmailSceneTemplate,
+  type ResellerEmailScene,
+} from '@/utils/orderEmailTemplates'
 
 const { t } = useI18n()
 
@@ -15,22 +22,12 @@ const supportedLanguages = ['zh-CN', 'zh-TW', 'en-US'] as const
 type SupportedLanguage = (typeof supportedLanguages)[number]
 
 type OrderEmailLocalizedTemplate = { subject: string; body: string }
-type OrderEmailSceneTemplate = Record<SupportedLanguage, OrderEmailLocalizedTemplate>
 
 interface OrderEmailTemplateData {
-  templates: {
-    default: OrderEmailSceneTemplate
-    paid: OrderEmailSceneTemplate
-    delivered: OrderEmailSceneTemplate
-    delivered_with_content: OrderEmailSceneTemplate
-    refunded: OrderEmailSceneTemplate
-    partially_refunded: OrderEmailSceneTemplate
-  }
+  templates: Record<SceneKey, OrderEmailSceneTemplate>
+  reseller_defaults: Partial<Record<ResellerEmailScene, OrderEmailSceneTemplate>>
   guest_tip: Record<SupportedLanguage, string>
 }
-
-const sceneKeys = orderEmailSceneKeys
-type SceneKey = (typeof sceneKeys)[number]
 
 const props = defineProps<{
   data: OrderEmailTemplateData
@@ -69,6 +66,8 @@ const form = reactive({
     delivered_with_content: createSceneTemplate(),
     refunded: createSceneTemplate(),
     partially_refunded: createSceneTemplate(),
+    reseller_paid: createSceneTemplate(),
+    reseller_refund: createSceneTemplate(),
   },
   guest_tip: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' } as Record<SupportedLanguage, string>,
 })
@@ -86,7 +85,21 @@ syncFromProps()
 
 watch(() => props.data, syncFromProps, { deep: true })
 
-const templateVariables = [
+const resellerScene = computed(() => {
+  const scene = currentScene.value
+  return scene === 'reseller_paid' || scene === 'reseller_refund' ? scene : null
+})
+const currentTemplate = computed(() => form.templates[currentScene.value][props.currentLang])
+const currentDefault = computed(() => resellerScene.value && props.data.reseller_defaults[resellerScene.value]?.[props.currentLang])
+const resellerPreview = computed(() => {
+  if (!resellerScene.value) return null
+  const values = resellerExamples[resellerScene.value]
+  const subject = previewResellerEmail(currentTemplate.value.subject, values)
+  const body = previewResellerEmail(currentTemplate.value.body, values)
+  return { subject: subject.rendered, body: body.rendered, invalid: subject.invalid || body.invalid }
+})
+
+const buyerVariables = [
   { key: 'order_no', label: () => t('admin.settings.orderEmailTemplate.variableList.order_no') },
   { key: 'status', label: () => t('admin.settings.orderEmailTemplate.variableList.status') },
   { key: 'amount', label: () => t('admin.settings.orderEmailTemplate.variableList.amount') },
@@ -97,6 +110,13 @@ const templateVariables = [
   { key: 'site_name', label: () => t('admin.settings.orderEmailTemplate.variableList.site_name') },
   { key: 'site_url', label: () => t('admin.settings.orderEmailTemplate.variableList.site_url') },
 ]
+const templateVariables = computed(() => {
+  if (!resellerScene.value) return buyerVariables
+  return Object.keys(resellerExamples[resellerScene.value]).map(key => ({
+    key,
+    label: () => t('admin.settings.orderEmailTemplate.variableList.' + (key === 'refund_amount' ? 'resellerRefundAmount' : key)),
+  }))
+})
 
 const notifyErrorIfNeeded = (err: unknown, fallback: string) => {
   const known = err as Error & { __notified?: boolean }
@@ -105,24 +125,25 @@ const notifyErrorIfNeeded = (err: unknown, fallback: string) => {
 }
 
 const save = async () => {
+  if (resellerPreview.value?.invalid) {
+    notifyError(t('admin.settings.orderEmailTemplate.invalid'))
+    return
+  }
   submitting.value = true
   try {
-    const payload: Record<string, unknown> = {
-      templates: {} as Record<string, unknown>,
-      guest_tip: { ...form.guest_tip },
-    }
-    const templates = payload.templates as Record<string, unknown>
+    const templates: Record<string, unknown> = {}
     sceneKeys.forEach((key) => {
       const scene: Record<string, unknown> = {}
       supportedLanguages.forEach((lang) => {
-        scene[lang] = {
-          subject: form.templates[key][lang].subject,
-          body: form.templates[key][lang].body,
-        }
+        const draft = form.templates[key][lang]
+        const saved = props.data.templates[key][lang]
+        if (draft.subject !== saved.subject || draft.body !== saved.body) scene[lang] = { ...draft }
       })
-      templates[key] = scene
+      if (Object.keys(scene).length) templates[key] = scene
     })
-    await adminAPI.updateOrderEmailTemplateSettings(payload)
+    const guestTip = Object.fromEntries(supportedLanguages.filter(lang => form.guest_tip[lang] !== props.data.guest_tip[lang])
+      .map(lang => [lang, form.guest_tip[lang]]))
+    await adminAPI.updateOrderEmailTemplateSettings({ templates, guest_tip: guestTip })
     notifySuccess(t('admin.settings.alerts.saveSuccess'))
     emit('saved')
   } catch (err) {
@@ -133,6 +154,11 @@ const save = async () => {
 }
 
 const resetToDefault = async () => {
+  if (resellerScene.value) {
+    if (!currentDefault.value || !confirm(t('admin.settings.orderEmailTemplate.resetSceneConfirm'))) return
+    Object.assign(currentTemplate.value, currentDefault.value)
+    return
+  }
   if (!confirm(t('admin.settings.orderEmailTemplate.resetConfirm'))) return
   resetting.value = true
   try {
@@ -158,6 +184,21 @@ defineExpose({ save, submitting })
       </div>
 
       <div class="space-y-6 p-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <label for="email-scene" class="text-sm font-medium">{{ t('admin.settings.orderEmailTemplate.scene') }}</label>
+          <Select v-model="currentScene">
+            <SelectTrigger id="email-scene" class="w-full sm:w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="key in sceneKeys" :key="key" :value="key">
+                {{ t(`admin.settings.orderEmailTemplate.scenes.${key}`) }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <span v-if="resellerScene" class="text-xs text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.resellerHint') }}</span>
+        </div>
+
         <!-- 可用变量提示 -->
         <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950/30">
           <h3 class="mb-2 text-sm font-medium text-blue-800 dark:text-blue-300">
@@ -175,49 +216,45 @@ defineExpose({ save, submitting })
           </div>
         </div>
 
-        <!-- 场景选择 -->
-        <div class="space-y-2">
-          <label class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.scene') }}</label>
-          <Select v-model="currentScene">
-            <SelectTrigger class="w-full sm:w-64">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="key in sceneKeys" :key="key" :value="key">
-                {{ t(`admin.settings.orderEmailTemplate.scenes.${key}`) }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
         <!-- 当前场景模板编辑 -->
-        <div class="space-y-4 rounded-lg border border-border p-4">
-          <div class="space-y-2">
-            <label class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.subject') }}</label>
-            <Input v-model="form.templates[currentScene][currentLang].subject" />
+        <div class="grid gap-4" :class="{ 'lg:grid-cols-2': resellerScene }">
+          <div class="min-w-0 space-y-4 rounded-lg border border-border p-4">
+            <div class="space-y-2">
+              <label for="email-subject" class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.subject') }}</label>
+              <Input id="email-subject" v-model="currentTemplate.subject" />
+            </div>
+            <div class="space-y-2">
+              <label for="email-body" class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.body') }}</label>
+              <Textarea id="email-body" v-model="currentTemplate.body" rows="8" class="font-mono text-sm" />
+            </div>
           </div>
-          <div class="space-y-2">
-            <label class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.body') }}</label>
-            <Textarea v-model="form.templates[currentScene][currentLang].body" rows="8" class="font-mono text-sm" />
+          <div v-if="resellerPreview" class="min-w-0 space-y-3 rounded-lg border bg-muted/30 p-4 break-words">
+            <div class="flex items-center justify-between text-xs text-muted-foreground">
+              <span>{{ t('admin.settings.orderEmailTemplate.preview') }}</span>
+              <span>{{ currentLang }}</span>
+            </div>
+            <p class="border-b pb-3 text-sm font-semibold">{{ resellerPreview.subject }}</p>
+            <p class="whitespace-pre-wrap text-sm leading-6">{{ resellerPreview.body }}</p>
+            <p v-if="resellerPreview.invalid" role="alert" class="text-sm text-destructive">{{ t('admin.settings.orderEmailTemplate.invalid') }}</p>
           </div>
         </div>
 
         <!-- 游客提示 -->
-        <div class="space-y-2">
+        <div v-if="!resellerScene" class="space-y-2">
           <label class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.guestTip') }}</label>
           <p class="text-xs text-muted-foreground">{{ t('admin.settings.orderEmailTemplate.guestTipDesc') }}</p>
           <Textarea v-model="form.guest_tip[currentLang]" rows="2" class="font-mono text-sm" />
         </div>
 
         <!-- 操作按钮 -->
-        <div class="flex items-center gap-3">
-          <Button :disabled="submitting || resetting" @click="save">
+        <div class="flex flex-wrap items-center gap-3">
+          <Button :disabled="submitting || resetting || resellerPreview?.invalid" @click="save">
             <span v-if="submitting" class="mr-2 h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary"></span>
             {{ submitting ? t('admin.settings.actions.saving') : t('admin.settings.actions.save') }}
           </Button>
-          <Button variant="outline" :disabled="submitting || resetting" @click="resetToDefault">
+          <Button variant="outline" :disabled="submitting || resetting || (!!resellerScene && !currentDefault)" @click="resetToDefault">
             <span v-if="resetting" class="mr-2 h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary"></span>
-            {{ t('admin.settings.orderEmailTemplate.resetToDefault') }}
+            {{ t(resellerScene ? 'admin.settings.orderEmailTemplate.resetScene' : 'admin.settings.orderEmailTemplate.resetToDefault') }}
           </Button>
         </div>
       </div>

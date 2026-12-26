@@ -2,14 +2,17 @@ package settingsmessaging
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/i18n"
 	settingsvalue "github.com/dujiao-next/internal/modules/settings/schema/value"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 )
 
 var ErrOrderEmailTemplateConfigInvalid = errors.New("order email template config invalid")
+var ErrResellerEmailTemplateInvalid = errors.New("reseller email template invalid")
 
 // OrderEmailLocalizedTemplate 订单邮件单语言模板
 type OrderEmailLocalizedTemplate struct {
@@ -46,6 +49,8 @@ type OrderEmailTemplatesSetting struct {
 	DeliveredWithContent OrderEmailSceneTemplate `json:"delivered_with_content"`
 	Refunded             OrderEmailSceneTemplate `json:"refunded"`
 	PartiallyRefunded    OrderEmailSceneTemplate `json:"partially_refunded"`
+	ResellerPaid         OrderEmailSceneTemplate `json:"reseller_paid"`
+	ResellerRefund       OrderEmailSceneTemplate `json:"reseller_refund"`
 }
 
 // OrderEmailTemplateSetting 订单邮件模板配置
@@ -92,6 +97,8 @@ type OrderEmailTemplatesPatch struct {
 	DeliveredWithContent *OrderEmailSceneTemplatePatch `json:"delivered_with_content"`
 	Refunded             *OrderEmailSceneTemplatePatch `json:"refunded"`
 	PartiallyRefunded    *OrderEmailSceneTemplatePatch `json:"partially_refunded"`
+	ResellerPaid         *OrderEmailSceneTemplatePatch `json:"reseller_paid"`
+	ResellerRefund       *OrderEmailSceneTemplatePatch `json:"reseller_refund"`
 }
 
 // OrderEmailTemplateSettingPatch 订单邮件模板配置补丁
@@ -103,10 +110,19 @@ type OrderEmailTemplateSettingPatch struct {
 
 // --- 默认值 ---
 
+func defaultResellerEmailScene(key string) OrderEmailSceneTemplate {
+	localized := func(locale string) OrderEmailLocalizedTemplate {
+		return OrderEmailLocalizedTemplate{Subject: i18n.T(locale, key+"_subject"), Body: i18n.T(locale, key)}
+	}
+	return OrderEmailSceneTemplate{ZHCN: localized(constants.LocaleZhCN), ZHTW: localized(constants.LocaleZhTW), ENUS: localized(constants.LocaleEnUS)}
+}
+
 // OrderEmailTemplateDefaultSetting 返回默认订单邮件模板（从原 i18n 硬编码值迁移）
 func DefaultOrderEmailTemplateSetting() OrderEmailTemplateSetting {
 	return OrderEmailTemplateSetting{
 		Templates: OrderEmailTemplatesSetting{
+			ResellerPaid:   defaultResellerEmailScene("email.reseller_paid"),
+			ResellerRefund: defaultResellerEmailScene("email.reseller_refund"),
 			Default: OrderEmailSceneTemplate{
 				ZHCN: OrderEmailLocalizedTemplate{
 					Subject: "订单状态更新：{{status}}",
@@ -215,6 +231,8 @@ func NormalizeOrderEmailTemplateSetting(setting OrderEmailTemplateSetting) Order
 	setting.Templates.DeliveredWithContent = normalizeOrderEmailSceneTemplate(setting.Templates.DeliveredWithContent)
 	setting.Templates.Refunded = normalizeOrderEmailSceneTemplate(setting.Templates.Refunded)
 	setting.Templates.PartiallyRefunded = normalizeOrderEmailSceneTemplate(setting.Templates.PartiallyRefunded)
+	setting.Templates.ResellerPaid = normalizeOrderEmailSceneTemplate(setting.Templates.ResellerPaid)
+	setting.Templates.ResellerRefund = normalizeOrderEmailSceneTemplate(setting.Templates.ResellerRefund)
 	setting.GuestTip.ZHCN = strings.TrimSpace(setting.GuestTip.ZHCN)
 	setting.GuestTip.ZHTW = strings.TrimSpace(setting.GuestTip.ZHTW)
 	setting.GuestTip.ENUS = strings.TrimSpace(setting.GuestTip.ENUS)
@@ -234,8 +252,40 @@ func normalizeOrderEmailSceneTemplate(t OrderEmailSceneTemplate) OrderEmailScene
 	return t
 }
 
+var resellerPaidVariable = regexp.MustCompile(`\{\{\s*(domain|order_no|amount|base_amount|profit_amount|currency|available_at)\s*\}\}`)
+var resellerRefundVariable = regexp.MustCompile(`\{\{\s*(domain|order_no|refund_amount|deduction|currency)\s*\}\}`)
+
+// ValidResellerEmailTemplate 只允许当前分销场景提供的变量，避免把买家模板误用于分销邮件。
+func ValidResellerEmailTemplate(t OrderEmailLocalizedTemplate, refund bool) bool {
+	if strings.TrimSpace(t.Subject) == "" || strings.TrimSpace(t.Body) == "" || strings.ContainsAny(t.Subject, "\r\n") {
+		return false
+	}
+	pattern := resellerPaidVariable
+	if refund {
+		pattern = resellerRefundVariable
+	}
+	for _, text := range []string{t.Subject, t.Body} {
+		rest := pattern.ReplaceAllString(text, "")
+		if strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidateOrderEmailTemplateSetting 校验订单邮件模板配置
 func ValidateOrderEmailTemplateSetting(setting OrderEmailTemplateSetting) error {
+	for _, refund := range []bool{false, true} {
+		scene := setting.Templates.ResellerPaid
+		if refund {
+			scene = setting.Templates.ResellerRefund
+		}
+		for _, template := range []OrderEmailLocalizedTemplate{scene.ZHCN, scene.ZHTW, scene.ENUS} {
+			if !ValidResellerEmailTemplate(template, refund) {
+				return ErrResellerEmailTemplateInvalid
+			}
+		}
+	}
 	scenes := []OrderEmailSceneTemplate{
 		setting.Templates.Default,
 		setting.Templates.Paid,
@@ -268,6 +318,8 @@ func EncodeOrderEmailTemplateSetting(setting OrderEmailTemplateSetting) jsonmap.
 			"delivered_with_content": orderEmailSceneTemplateToMap(normalized.Templates.DeliveredWithContent),
 			"refunded":               orderEmailSceneTemplateToMap(normalized.Templates.Refunded),
 			"partially_refunded":     orderEmailSceneTemplateToMap(normalized.Templates.PartiallyRefunded),
+			"reseller_paid":          orderEmailSceneTemplateToMap(normalized.Templates.ResellerPaid),
+			"reseller_refund":        orderEmailSceneTemplateToMap(normalized.Templates.ResellerRefund),
 		},
 		"guest_tip": map[string]interface{}{
 			constants.LocaleZhCN: normalized.GuestTip.ZHCN,
@@ -301,7 +353,13 @@ func orderEmailSceneTemplateToMap(t OrderEmailSceneTemplate) map[string]interfac
 
 // MaskOrderEmailTemplateSettingForAdmin 返回管理端可用配置（无敏感字段）
 func MaskOrderEmailTemplateSettingForAdmin(setting OrderEmailTemplateSetting) jsonmap.JSON {
-	return EncodeOrderEmailTemplateSetting(setting)
+	data := EncodeOrderEmailTemplateSetting(setting)
+	defaults := DefaultOrderEmailTemplateSetting().Templates
+	data["reseller_defaults"] = map[string]any{
+		"reseller_paid":   orderEmailSceneTemplateToMap(defaults.ResellerPaid),
+		"reseller_refund": orderEmailSceneTemplateToMap(defaults.ResellerRefund),
+	}
+	return data
 }
 
 // ApplyOrderEmailTemplateSettingPatch 应用补丁并完成校验。
@@ -326,6 +384,8 @@ func ApplyOrderEmailTemplateSettingPatch(current OrderEmailTemplateSetting, patc
 		if patch.Templates.PartiallyRefunded != nil {
 			applyOrderEmailSceneTemplatePatch(&next.Templates.PartiallyRefunded, patch.Templates.PartiallyRefunded)
 		}
+		applyOrderEmailSceneTemplatePatch(&next.Templates.ResellerPaid, patch.Templates.ResellerPaid)
+		applyOrderEmailSceneTemplatePatch(&next.Templates.ResellerRefund, patch.Templates.ResellerRefund)
 	}
 	if patch.GuestTip != nil {
 		if patch.GuestTip.ZHCN != nil {
@@ -420,6 +480,12 @@ func DecodeOrderEmailTemplateSetting(raw jsonmap.JSON, fallback OrderEmailTempla
 		}
 		if sceneMap := settingsvalue.ToStringAnyMap(templatesMap["partially_refunded"]); sceneMap != nil {
 			next.Templates.PartiallyRefunded = orderEmailSceneTemplateFromMap(sceneMap, next.Templates.PartiallyRefunded)
+		}
+		if sceneMap := settingsvalue.ToStringAnyMap(templatesMap["reseller_paid"]); sceneMap != nil {
+			next.Templates.ResellerPaid = orderEmailSceneTemplateFromMap(sceneMap, next.Templates.ResellerPaid)
+		}
+		if sceneMap := settingsvalue.ToStringAnyMap(templatesMap["reseller_refund"]); sceneMap != nil {
+			next.Templates.ResellerRefund = orderEmailSceneTemplateFromMap(sceneMap, next.Templates.ResellerRefund)
 		}
 	}
 

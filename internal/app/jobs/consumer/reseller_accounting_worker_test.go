@@ -11,6 +11,7 @@ import (
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	resellerapplication "github.com/dujiao-next/internal/modules/reseller/application"
 	resellergormstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
+	settingsmessaging "github.com/dujiao-next/internal/modules/settings/schema/messaging"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 
@@ -60,8 +61,10 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 	svc := resellerapplication.NewAccountingLedgerService(store, 1)
 	post := func(tx *gorm.DB) error { return svc.PostOrderProfitForOrder(store.BindTx(tx), &order) }
 	sender := &resellerMailRecorder{}
+	setting := settingsmessaging.DefaultOrderEmailTemplateSetting()
 	deliver := func(enabled bool) {
-		must(deliverResellerEmails(t.Context(), store, sender, func() (bool, error) { return enabled, nil }))
+		must(deliverResellerEmails(t.Context(), store, sender, func() (bool, error) { return enabled, nil },
+			func() (settingsmessaging.OrderEmailTemplateSetting, error) { return setting, nil }))
 	}
 	rollback := errors.New("rollback")
 	if err := db.Transaction(func(tx *gorm.DB) error { must(post(tx)); return rollback }); !errors.Is(err, rollback) {
@@ -76,6 +79,7 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 	sender.fail = true
 	deliver(true)
 	sender.fail = false
+	setting.Templates.ResellerPaid.ZHCN.Subject = "New sale {{ order_no }} at {{domain}}"
 	deliver(true)
 	if len(sender.messages) != 0 {
 		t.Fatal("retry ignored backoff")
@@ -86,7 +90,7 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 	if len(sender.messages) != 1 {
 		t.Fatalf("expected one payment message, got %v", sender.messages)
 	}
-	for _, field := range []string{owner.Email, order.OrderNo, snapshot.Domain, "1.10 CNY", "1.00 CNY", "+0.10 CNY", now.AddDate(0, 0, 1).Format("2006-01-02")} {
+	for _, field := range []string{owner.Email, "New sale DJ-MAIL at demo.example.test", "1.10 CNY", "1.00 CNY", "+0.10 CNY", now.AddDate(0, 0, 1).Format("2006-01-02")} {
 		if !strings.Contains(sender.messages[0], field) {
 			t.Fatalf("missing %q: %s", field, sender.messages[0])
 		}
@@ -99,8 +103,12 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 	}
 	refund(1, "0.55", "0")
 	refund(1, "0.55", "0")
+	setting.Templates.ResellerRefund.ENUS = settingsmessaging.OrderEmailLocalizedTemplate{
+		Subject: "Refund {{order_no}}", Body: "Refunded {{refund_amount}} {{currency}}; earnings -{{deduction}} {{currency}}",
+	}
+	must(db.Model(&owner).Update("locale", "en-US").Error)
 	deliver(true)
-	if len(sender.messages) != 2 || !strings.Contains(sender.messages[1], "0.55 CNY") || !strings.Contains(sender.messages[1], "-0.05 CNY") {
+	if len(sender.messages) != 2 || sender.messages[1] != owner.Email+"\nRefund DJ-MAIL\nRefunded 0.55 CNY; earnings -0.05 CNY" {
 		t.Fatalf("wrong refund: %v", sender.messages)
 	}
 	for _, msg := range sender.messages {

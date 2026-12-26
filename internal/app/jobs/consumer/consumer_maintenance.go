@@ -6,10 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dujiao-next/internal/i18n"
 	"github.com/dujiao-next/internal/logger"
+	notificationformat "github.com/dujiao-next/internal/modules/notification/application/format"
 	notificationcontract "github.com/dujiao-next/internal/modules/notification/contract"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
+	settingsmessaging "github.com/dujiao-next/internal/modules/settings/schema/messaging"
 	"github.com/dujiao-next/internal/queue"
 	"github.com/dujiao-next/internal/telegramidentity"
 
@@ -93,10 +94,11 @@ func (c *Consumer) handleResellerOrderEmails(ctx context.Context, _ *asynq.Task)
 	return deliverResellerEmails(ctx, c.ResellerStore, c.EmailSender, func() (bool, error) {
 		cfg, err := c.SettingService.GetSMTPSetting(c.Config.Email)
 		return c.Config.Reseller.Enabled && cfg.Enabled && cfg.OrderNotificationEnabled, err
-	})
+	}, c.SettingService.GetOrderEmailTemplateSetting)
 }
 
-func deliverResellerEmails(ctx context.Context, store resellercontract.OrderEmailStore, sender notificationcontract.EmailSender, enabled func() (bool, error)) error {
+func deliverResellerEmails(ctx context.Context, store resellercontract.OrderEmailStore, sender notificationcontract.EmailSender,
+	enabled func() (bool, error), templates func() (settingsmessaging.OrderEmailTemplateSetting, error)) error {
 	for range 20 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -118,7 +120,11 @@ func deliverResellerEmails(ctx context.Context, store resellercontract.OrderEmai
 		}
 		var sentAt *time.Time
 		if msg != nil && strings.TrimSpace(msg.Email) != "" && !telegramidentity.IsPlaceholderEmail(msg.Email) {
-			subject, body := resellerEmailText(msg)
+			setting, err := templates()
+			if err != nil {
+				return err
+			}
+			subject, body := resellerEmailText(msg, setting.Templates)
 			if err := sender.SendCustomEmail(msg.Email, subject, body); err != nil {
 				logger.Warnw("reseller_order_email_failed", "ledger_id", id, "attempt", attempt)
 				continue
@@ -133,14 +139,34 @@ func deliverResellerEmails(ctx context.Context, store resellercontract.OrderEmai
 	return nil
 }
 
-func resellerEmailText(msg *resellercontract.OrderEmail) (string, string) {
-	if msg.RefundAmount != "" {
-		return i18n.Sprintf(msg.Locale, "email.reseller_refund_subject", msg.OrderNo),
-			i18n.Sprintf(msg.Locale, "email.reseller_refund", msg.Domain, msg.OrderNo, msg.RefundAmount, msg.Currency, msg.Deduction.String(), msg.Currency)
+func resellerEmailText(msg *resellercontract.OrderEmail, templates settingsmessaging.OrderEmailTemplatesSetting) (string, string) {
+	refund := msg.RefundAmount != ""
+	localized := func(t settingsmessaging.OrderEmailTemplatesSetting) settingsmessaging.OrderEmailLocalizedTemplate {
+		scene := t.ResellerPaid
+		if refund {
+			scene = t.ResellerRefund
+		}
+		return settingsmessaging.ResolveOrderEmailLocaleTemplate(scene, msg.Locale)
 	}
-	return i18n.Sprintf(msg.Locale, "email.reseller_paid_subject", msg.OrderNo),
-		i18n.Sprintf(msg.Locale, "email.reseller_paid", msg.Domain, msg.OrderNo, msg.ResellerAmount.String(), msg.Currency,
-			msg.BaseAmount.String(), msg.Currency, msg.ProfitAmount.String(), msg.Currency, msg.AvailableAt.Local().Format("2006-01-02 15:04:05 -07:00"))
+	template := localized(templates)
+	if !settingsmessaging.ValidResellerEmailTemplate(template, refund) {
+		template = localized(settingsmessaging.DefaultOrderEmailTemplateSetting().Templates)
+	}
+	vars := map[string]any{"domain": msg.Domain, "order_no": msg.OrderNo, "currency": msg.Currency}
+	if refund {
+		vars["refund_amount"] = msg.RefundAmount
+		vars["deduction"] = msg.Deduction.String()
+	} else {
+		vars["amount"] = msg.ResellerAmount.String()
+		vars["base_amount"] = msg.BaseAmount.String()
+		vars["profit_amount"] = msg.ProfitAmount.String()
+		if msg.AvailableAt != nil {
+			vars["available_at"] = msg.AvailableAt.Local().Format("2006-01-02 15:04:05 -07:00")
+		}
+	}
+	subject := notificationformat.RenderTemplate(template.Subject, vars)
+	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
+	return subject, notificationformat.RenderTemplate(template.Body, vars)
 }
 
 // handleReconciliationRun 处理对账任务执行。

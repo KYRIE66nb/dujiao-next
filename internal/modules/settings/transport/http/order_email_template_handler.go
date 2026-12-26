@@ -51,6 +51,8 @@ func (h *OrderEmailTemplateHandler) UpdateOrderEmailTemplate(c *gin.Context) {
 	setting, err := h.templates.PatchOrderEmailTemplateSetting(req)
 	if err != nil {
 		switch {
+		case errors.Is(err, settingsmessaging.ErrResellerEmailTemplateInvalid):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.reseller_email_template_invalid", nil)
 		case errors.Is(err, settingsmessaging.ErrOrderEmailTemplateConfigInvalid):
 			ginutil.RespondErrorWithMsg(c, response.CodeBadRequest, err.Error(), nil)
 		default:
