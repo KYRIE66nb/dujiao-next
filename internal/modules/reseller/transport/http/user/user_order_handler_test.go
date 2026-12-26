@@ -16,6 +16,10 @@ type orderServiceStub struct {
 	err error
 }
 
+func (s orderServiceStub) ListUserMembers(userID uint, page, pageSize int) ([]resellermodule.MemberRegistration, int64, error) {
+	return nil, 0, s.err
+}
+
 func (s orderServiceStub) ListUserOrders(userID uint, input resellermodule.OrderListInput) ([]resellermodule.OrderListItem, int64, error) {
 	return nil, 0, s.err
 }

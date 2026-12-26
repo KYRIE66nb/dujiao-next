@@ -38,6 +38,7 @@ func (s *Service) SetInviteCodeChecker(checker InviteCodeChecker) {
 
 // registrationPolicy 是建号前从设置读出的快照（必须在事务外读取，避免 SQLite 自锁）。
 type registrationPolicy struct {
+	ResellerID  uint
 	Enabled     bool
 	InviteOnly  bool
 	EmailDomain settingsapp.RegistrationEmailDomainPolicy
@@ -46,7 +47,11 @@ type registrationPolicy struct {
 
 func (s *Service) loadRegistrationPolicy(inviteCode string) (registrationPolicy, error) {
 	policy := registrationPolicy{Enabled: true, InviteCode: strings.TrimSpace(inviteCode)}
-	if s == nil || s.settingService == nil {
+	if s == nil {
+		return policy, nil
+	}
+	policy.ResellerID = s.registrationResellerID
+	if s.settingService == nil {
 		return policy, nil
 	}
 	var err error
@@ -102,6 +107,7 @@ func createRegisteredUser(tx AuthTransaction, user *userdomain.User, policy regi
 		}
 		user.InviteCodeID = &inviteCodeID
 	}
+	user.RegisteredResellerID = policy.ResellerID
 	return tx.CreateUser(user)
 }
 

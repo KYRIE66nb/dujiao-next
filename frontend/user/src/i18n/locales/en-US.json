@@ -776,8 +776,8 @@
           "supportDescription": "Contact channels",
           "content": "Content",
           "contentDescription": "Announcement and SEO",
-          "navigation": "Navigation",
-          "navigationDescription": "Footer and navigation"
+          "navigation": "Footer",
+          "navigationDescription": "Footer links"
         },
         "nav": {
           "blog": "Blog",
@@ -1387,6 +1387,16 @@
     }
   },
   "resellerConsole": {
+    "members": {
+      "title": "My members",
+      "description": "Only new accounts registered at this store since tracking began appear here. Existing accounts keep their original registration source.",
+      "signup": "Member registration link",
+      "apply": "Second-tier reseller application link",
+      "total": "Registered members · {count}",
+      "empty": "No new members registered here yet",
+      "email": "Masked member email",
+      "date": "Registered at"
+    },
     "enrollment": {
       "title": "Apply to become a second-tier reseller",
       "parent": "Supplying store",

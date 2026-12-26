@@ -38,19 +38,27 @@ import (
 
 // Service 用户认证服务
 type Service struct {
-	cfg                   *config.Config
-	userRepo              usercontract.Store
-	userOAuthIdentityRepo externalidentitycontract.Store
-	codeRepo              emailverificationcontract.Store
-	settingService        *settingsapp.Service
-	emailService          VerificationEmailSender
-	emailBrandResolver    mailbrand.Resolver
-	telegramAuthService   *telegramauthapp.Service
-	googleAuthService     *googleauthapp.Service
-	googleRedirectStore   GoogleRedirectStore
-	memberLevelSvc        MemberLevelAssigner
-	authUnitOfWork        AuthUnitOfWork
-	inviteCodes           InviteCodeChecker
+	registrationResellerID uint
+	cfg                    *config.Config
+	userRepo               usercontract.Store
+	userOAuthIdentityRepo  externalidentitycontract.Store
+	codeRepo               emailverificationcontract.Store
+	settingService         *settingsapp.Service
+	emailService           VerificationEmailSender
+	emailBrandResolver     mailbrand.Resolver
+	telegramAuthService    *telegramauthapp.Service
+	googleAuthService      *googleauthapp.Service
+	googleRedirectStore    GoogleRedirectStore
+	memberLevelSvc         MemberLevelAssigner
+	authUnitOfWork         AuthUnitOfWork
+	inviteCodes            InviteCodeChecker
+}
+
+// WithRegistrationSource 只对本次请求的新建账号记录来源，已有账号登录不改变来源。
+func (s *Service) WithRegistrationSource(resellerID uint) *Service {
+	scoped := *s
+	scoped.registrationResellerID = resellerID
+	return &scoped
 }
 
 type MemberLevelAssigner interface {

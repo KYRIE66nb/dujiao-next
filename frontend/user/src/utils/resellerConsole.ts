@@ -11,6 +11,7 @@ export type ResellerModuleKey =
   | 'ledger'
   | 'withdraws'
   | 'team'
+  | 'members'
 
 export type ResellerConsoleModuleState = {
   visible: boolean
@@ -35,6 +36,7 @@ const activeModules: ResellerModuleKey[] = [
   'ledger',
   'withdraws',
   'team',
+  'members',
 ]
 
 const pathModuleMap: Record<string, ResellerModuleKey> = {
@@ -47,6 +49,7 @@ const pathModuleMap: Record<string, ResellerModuleKey> = {
   ledger: 'ledger',
   withdraws: 'withdraws',
   team: 'team',
+  members: 'members',
 }
 
 export const getResellerConsoleState = (snapshot?: ResellerManagementSnapshotData | null): ResellerConsoleState => {

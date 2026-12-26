@@ -17,6 +17,20 @@ import (
 	"gorm.io/gorm"
 )
 
+func (r *Store) ListRegistrations(resellerID uint, page, pageSize int) ([]resellercontract.MemberRegistration, int64, error) {
+	rows := []resellercontract.MemberRegistration{}
+	if resellerID == 0 {
+		return rows, 0, nil
+	}
+	q := r.db.Model(&userdomain.User{}).Where("registered_reseller_id = ? AND deleted_at IS NULL", resellerID)
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := applyPagination(q, page, pageSize).Select("email, created_at").Order("created_at DESC, id DESC").Scan(&rows).Error
+	return rows, total, err
+}
+
 // ListSupplyOrders 只投影上级自己的供货数据，避免暴露下级的客户、零售价与交付内容。
 func (r *Store) ListSupplyOrders(parentID, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error) {
 	rows := []resellercontract.SupplyOrder{}

@@ -776,8 +776,8 @@
           "supportDescription": "聯絡方式",
           "content": "內容",
           "contentDescription": "公告與 SEO",
-          "navigation": "導航",
-          "navigationDescription": "頁腳與導覽"
+          "navigation": "頁腳",
+          "navigationDescription": "頁腳連結"
         },
         "nav": {
           "blog": "部落格",
@@ -1387,6 +1387,16 @@
     }
   },
   "resellerConsole": {
+    "members": {
+      "title": "我的會員",
+      "description": "僅顯示啟用註冊來源記錄後，在本店新註冊的會員。既有帳號登入不會改變歸屬。",
+      "signup": "會員註冊連結",
+      "apply": "二級分銷申請連結",
+      "total": "註冊會員 · {count} 人",
+      "empty": "暫無本店新註冊會員",
+      "email": "會員信箱（已遮罩）",
+      "date": "註冊時間"
+    },
     "enrollment": {
       "title": "申請成為二級分銷商",
       "parent": "上級店鋪",

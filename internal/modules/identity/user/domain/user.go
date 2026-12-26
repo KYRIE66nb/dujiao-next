@@ -10,6 +10,8 @@ import (
 
 // User 用户表
 type User struct {
+	// 仅记录新账号的注册来源，不改变邮箱唯一性、登录或钱包归属。
+	RegisteredResellerID  uint         `gorm:"not null;default:0;index;<-:create" json:"-"`
 	ID                    uint         `gorm:"primarykey" json:"id"`                                         // 主键
 	Email                 string       `gorm:"uniqueIndex;not null" json:"email"`                            // 邮箱
 	PasswordHash          string       `gorm:"not null" json:"-"`                                            // 密码哈希（不返回给前端）

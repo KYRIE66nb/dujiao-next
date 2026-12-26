@@ -107,6 +107,24 @@ func TestRegisterRejectsEmailDomainNotAllowed(t *testing.T) {
 	}
 }
 
+func TestRegistrationSourceDoesNotSplitAccounts(t *testing.T) {
+	svc, _, _ := newRegistrationDomainPolicyAuthService(t)
+	u, _, _, err := svc.WithRegistrationSource(7).Register("member@example.test", "Secret123", "", "", true, false)
+	if err != nil || u.RegisteredResellerID != 7 {
+		t.Fatalf("wrong source: %v", err)
+	}
+	if _, _, _, err := svc.WithRegistrationSource(8).Register("member@example.test", "Secret123", "", "", true, false); !errors.Is(err, userauthapp.ErrEmailExists) {
+		t.Fatalf("email no longer unique: %v", err)
+	}
+	if _, err := svc.LoginStep1("member@example.test", "Secret123", false); err != nil {
+		t.Fatal(err)
+	}
+	other, _, _, err := svc.Register("main@example.test", "Secret123", "", "", true, false)
+	if err != nil || other.RegisteredResellerID != 0 {
+		t.Fatalf("leaked registration source: %v", err)
+	}
+}
+
 func TestRegisterAllowsExactEmailDomain(t *testing.T) {
 	svc, settings, _ := newRegistrationDomainPolicyAuthService(t)
 	if _, err := settings.Update(constants.SettingKeyRegistrationConfig, map[string]interface{}{

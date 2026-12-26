@@ -41,6 +41,32 @@ func openResellerOrderServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestMemberRegistrationIsPrivateAndScoped(t *testing.T) {
+	db := openResellerOrderServiceTestDB(t)
+	owner, _, _ := seedResellerOrderFixture(t, db, "owner@example.test")
+	svc := NewResellerOrderService(resellergormstore.New(db))
+	now := time.Now()
+	for i, site := range []uint{0, owner.ID, owner.ID + 1, owner.ID} {
+		user := userdomain.User{RegisteredResellerID: site, Email: fmt.Sprintf("guest%d@example.test", i), DisplayName: "personal@example.test", PasswordHash: "x"}
+		if i == 3 {
+			user.DeletedAt = &now
+		}
+		if err := db.Create(&user).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, total, err := svc.ListUserMembers(owner.UserID, 1, 20)
+	if err != nil || total != 1 || len(rows) != 1 || rows[0].MaskedEmail != "g***@example.test" || rows[0].Email != "" {
+		t.Fatalf("unexpected membership: %+v %d %v", rows, total, err)
+	}
+	if err := db.Model(&owner).Update("status", "disabled").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.ListUserMembers(owner.UserID, 1, 20); err == nil {
+		t.Fatal("disabled owner could view members")
+	}
+}
+
 func seedResellerOrderFixture(t *testing.T, db *gorm.DB, email string) (resellerdomain.Profile, orderdomain.Order, resellerdomain.OrderSnapshot) {
 	t.Helper()
 	user := userdomain.User{Email: email, PasswordHash: "hash", Status: constants.UserStatusActive}

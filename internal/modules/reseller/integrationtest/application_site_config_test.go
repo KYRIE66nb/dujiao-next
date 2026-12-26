@@ -128,6 +128,22 @@ func TestNormalizeResellerSupportAcceptsTelegramMe(t *testing.T) {
 	}
 }
 
+func TestStoreBrandFallbackPreservesLoginAndAgreements(t *testing.T) {
+	db := openResellerManagementServiceTestDB(t)
+	profile := seedResellerAccountingProfile(t, db)
+	svc := NewResellerSiteConfigService(resellergormstore.New(db))
+	tenant := ResellerTenantContext("demo.example.test", profile.ID, profile.UserID, "demo.example.test")
+	base := map[string]interface{}{"brand": map[string]interface{}{"site_name": "Main", "site_logo": "main.png"}, "about": "main", "announcement": "main", "legal": "agreement", "google_auth": "auth", "contact": map[string]interface{}{"email": "private"}}
+	out, err := svc.ApplyPublicConfigOverlay(t.Context(), tenant, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brand := out["brand"].(map[string]interface{})
+	if brand["site_name"] != "demo.example.test" || brand["site_logo"] != nil || out["about"] != nil || out["announcement"] != nil || len(out["contact"].(map[string]interface{})) != 0 || out["legal"] != "agreement" || out["google_auth"] != "auth" || base["brand"].(map[string]interface{})["site_name"] != "Main" {
+		t.Fatalf("incorrect fallback: %+v", out)
+	}
+}
+
 func TestResellerSiteConfigServiceApplyPublicConfigOverlay(t *testing.T) {
 	db := openResellerManagementServiceTestDB(t)
 	repo := resellergormstore.New(db)

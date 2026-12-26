@@ -14,6 +14,7 @@ export const resellerAPI = {
     storeEnrollment: () => userApi.get('/store-enrollment'),
     applyAtStore: (reason: string) => userApi.post('/store-enrollment', { reason }),
     managementProfile: () => userApi.get('/reseller/profile'),
+    members: (page = 1) => userApi.get('/reseller/members', { params: { page, page_size: 20 } }),
     team: (page = 1) => userApi.get('/reseller/team', { params: { page } }),
     supplyOrders: (id: number, page = 1) => userApi.get(`/reseller/team/${id}/orders`, { params: { page } }),
     setSupply: (id: number, data: { paused: boolean } | { product_id: number; sku_id: number; price: string }) =>

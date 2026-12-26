@@ -232,7 +232,7 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 			remainRow.Status = resellerdomain.LedgerStatusAvailable
 			remainRow.WithdrawRequestID = nil
 			remainRow.IdempotencyKey = fmt.Sprintf("split:%d:%d", row.ID, now.UnixNano())
-			remainRow.CreatedAt = now
+			// 余款仍是原订单的收入，沿用原流水的入账日期。
 			remainRow.UpdatedAt = now
 			if _, err := store.CreateLedgerEntryIfNotExists(&remainRow); err != nil {
 				return err

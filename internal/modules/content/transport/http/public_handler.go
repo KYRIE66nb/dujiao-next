@@ -10,6 +10,7 @@ import (
 	contentcontract "github.com/dujiao-next/internal/modules/content/contract"
 	contentdomain "github.com/dujiao-next/internal/modules/content/domain"
 	contentpresenter "github.com/dujiao-next/internal/modules/content/transport/presenter"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/gin-gonic/gin"
@@ -47,6 +48,10 @@ func NewPublicHandler(posts PublicPostQueries, categories PublicPostCategoryQuer
 // GetPosts 获取公开文章或公告列表。
 func (h *PublicHandler) GetPosts(c *gin.Context) {
 	page, pageSize := ginutil.ParsePagination(c)
+	if resellercontract.RequestResellerID(c.Request.Context()) != 0 {
+		response.SuccessWithPage(c, contentpresenter.NewPostRespList(nil), response.BuildPagination(page, pageSize, 0))
+		return
+	}
 	posts, total, err := h.posts.ListPublic(c.Request.Context(), contentapp.PublicPostQuery{
 		Type:     c.Query("type"),
 		Search:   c.Query("search"),
@@ -65,6 +70,10 @@ func (h *PublicHandler) GetPosts(c *gin.Context) {
 // GetPostBySlug 根据 slug 获取公开文章详情。
 func (h *PublicHandler) GetPostBySlug(c *gin.Context) {
 	requestContext := c.Request.Context()
+	if resellercontract.RequestResellerID(requestContext) != 0 {
+		ginutil.RespondError(c, response.CodeNotFound, "error.post_not_found", nil)
+		return
+	}
 	post, err := h.posts.GetPublicBySlug(requestContext, c.Param("slug"))
 	if err != nil {
 		if errors.Is(err, contentcontract.ErrNotFound) {
@@ -87,6 +96,10 @@ func (h *PublicHandler) GetPostBySlug(c *gin.Context) {
 
 // GetPublicBanners 获取公开 Banner 列表。
 func (h *PublicHandler) GetPublicBanners(c *gin.Context) {
+	if resellercontract.RequestResellerID(c.Request.Context()) != 0 {
+		response.Success(c, contentpresenter.NewBannerRespList(nil))
+		return
+	}
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	if limit <= 0 {
 		limit = 10
@@ -108,6 +121,10 @@ func (h *PublicHandler) GetPublicBanners(c *gin.Context) {
 
 // GetPostCategories 获取公开文章分类平铺列表。
 func (h *PublicHandler) GetPostCategories(c *gin.Context) {
+	if resellercontract.RequestResellerID(c.Request.Context()) != 0 {
+		response.Success(c, newPostCategoryDTOs(nil))
+		return
+	}
 	categories, err := h.categories.ListActive(c.Request.Context())
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.post_category_fetch_failed", err)

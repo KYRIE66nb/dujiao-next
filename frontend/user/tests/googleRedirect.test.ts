@@ -12,7 +12,7 @@ import {
   createGoogleRedirectIntent,
   createGoogleRedirectPreparedIntent,
   normalizeGoogleRedirectState,
-  normalizeGoogleRedirectReturnPath,
+  normalizeAuthReturnPath,
   parseGoogleRedirectCallbackQuery,
   resolveGoogleRedirectIntentRefreshDelay,
   shouldResumeGoogleRedirect2FA,
@@ -170,11 +170,20 @@ test('intent refresh scheduler replaces stale timers and clears on lifecycle tea
   assert.equal(callbacks.has(3), false)
 })
 
+test('store enrollment and checkout survive signup but external and recursive targets do not', () => {
+  for (const path of ['/reseller/apply', '/me/reseller', '/checkout?step=payment', '/products/%E6%B5%8B%E8%AF%95']) {
+    assert.equal(normalizeAuthReturnPath(path), path)
+  }
+  for (const path of ['/auth/register', '/auth/login', '/me/../auth/register', '/%2foutside.test', '/me/%5cnotify', '/me/%2e%2e/auth', '/bad%', ['/me'], '/admin']) {
+    assert.equal(normalizeAuthReturnPath(path), '/me/orders')
+  }
+})
+
 test('return paths remain internal and Google redirect 2FA resumes only with a live challenge', () => {
-  assert.equal(normalizeGoogleRedirectReturnPath('/me/orders?tab=paid'), '/me/orders?tab=paid')
-  assert.equal(normalizeGoogleRedirectReturnPath('//evil.example'), '/me/orders')
-  assert.equal(normalizeGoogleRedirectReturnPath('/\\evil.example'), '/me/orders')
-  assert.equal(normalizeGoogleRedirectReturnPath('https://evil.example'), '/me/orders')
+  assert.equal(normalizeAuthReturnPath('/me/orders?tab=paid'), '/me/orders?tab=paid')
+  assert.equal(normalizeAuthReturnPath('//evil.example'), '/me/orders')
+  assert.equal(normalizeAuthReturnPath('/\\evil.example'), '/me/orders')
+  assert.equal(normalizeAuthReturnPath('https://evil.example'), '/me/orders')
 
   assert.equal(shouldResumeGoogleRedirect2FA('1', 'challenge-token'), true)
   assert.equal(shouldResumeGoogleRedirect2FA('1', ''), false)

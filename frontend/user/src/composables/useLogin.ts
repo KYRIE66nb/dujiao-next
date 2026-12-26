@@ -17,6 +17,7 @@ import {
   createGoogleRedirectIntent,
   createGoogleRedirectPreparedIntent,
   getGoogleRedirectSessionStorage,
+  normalizeAuthReturnPath,
   shouldResumeGoogleRedirect2FA,
   storeGoogleRedirectIntent,
   tryBuildGoogleRedirectCredentialCallbackURL,
@@ -93,10 +94,13 @@ export function useLogin() {
   const googleRedirectAvailable = googleIdentityUXMode === 'popup' || googleRedirectLoginURI !== ''
   const registrationEnabled = computed(() => appStore.config?.registration_enabled !== false)
   const inviteOnlyEnabled = computed(() => appStore.config?.invite_only_enabled === true)
-  // 透传 ?invite=，方便站长分发的邀请链接在登录/注册间切换时不丢失
+  const returnPath = computed(() => normalizeAuthReturnPath(route.query.redirect, ''))
   const registerLink = computed(() => ({
     path: '/auth/register',
-    query: typeof route.query.invite === 'string' ? { invite: route.query.invite } : {},
+    query: {
+      ...(typeof route.query.invite === 'string' ? { invite: route.query.invite } : {}),
+      ...(returnPath.value ? { redirect: returnPath.value } : {}),
+    },
   }))
   const emailVerificationEnabled = computed(() => appStore.config?.email_verification_enabled !== false)
   const isTelegramUrlEnv = isTelegramUrlEnvironment()
@@ -145,8 +149,7 @@ export function useLogin() {
   }
 
   const redirectAfterLogin = () => {
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/me/orders'
-    return router.push(redirect)
+    return router.push(returnPath.value || '/me/orders')
   }
 
   const openTelegramMiniAppEntry = () => {
@@ -387,7 +390,7 @@ export function useLogin() {
     error.value = ''
     try {
       sessionStorage.removeItem('tg_oidc_intent')
-      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+      const redirect = returnPath.value
       if (redirect) {
         sessionStorage.setItem('tg_oidc_redirect', redirect)
       } else {

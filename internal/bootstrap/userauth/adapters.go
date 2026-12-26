@@ -126,7 +126,7 @@ type userGoogleTransportAdapter struct {
 }
 
 func (a userGoogleTransportAdapter) LoginWithGoogle(ctx context.Context, credential string) (*userauthtransport.AuthLoginResult, error) {
-	result, err := a.auth.LoginWithGoogle(userauthapp.LoginWithGoogleInput{
+	result, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithGoogle(userauthapp.LoginWithGoogleInput{
 		Credential: credential,
 		Context:    ctx,
 	})
@@ -203,7 +203,7 @@ func (a userGoogleTransportAdapter) ExchangeGoogleRedirectLogin(
 	handle string,
 	tenant userauthtransport.GoogleRedirectTenant,
 ) (*userauthtransport.AuthLoginResult, error) {
-	result, err := a.auth.ExchangeGoogleRedirectLogin(
+	result, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).ExchangeGoogleRedirectLogin(
 		ctx,
 		handle,
 		toGoogleRedirectApplicationTenant(tenant),
@@ -282,7 +282,7 @@ type userInviteTransportAdapter struct {
 }
 
 func (a userInviteTransportAdapter) CompleteInviteRegistration(ctx context.Context, ticket, inviteCode string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.CompleteInviteRegistration(ctx, ticket, inviteCode)
+	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).CompleteInviteRegistration(ctx, ticket, inviteCode)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
@@ -302,7 +302,7 @@ func (a userTelegramTransportAdapter) toServicePayload(payload userauthtransport
 }
 
 func (a userTelegramTransportAdapter) LoginWithTelegram(ctx context.Context, payload userauthtransport.TelegramAuthPayload) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.LoginWithTelegram(userauthapp.LoginWithTelegramInput{
+	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegram(userauthapp.LoginWithTelegramInput{
 		Payload: a.toServicePayload(payload),
 		Context: ctx,
 	})
@@ -313,7 +313,7 @@ func (a userTelegramTransportAdapter) LoginWithTelegram(ctx context.Context, pay
 }
 
 func (a userTelegramTransportAdapter) LoginWithTelegramMiniApp(ctx context.Context, initData string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.LoginWithTelegramMiniApp(userauthapp.LoginWithTelegramMiniAppInput{
+	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegramMiniApp(userauthapp.LoginWithTelegramMiniAppInput{
 		InitData: initData,
 		Context:  ctx,
 	})
@@ -374,7 +374,7 @@ func (a userTelegramOIDCTransportAdapter) StartTelegramOIDC(ctx context.Context,
 }
 
 func (a userTelegramOIDCTransportAdapter) LoginWithTelegramOIDC(ctx context.Context, code, state string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.LoginWithTelegramOIDC(userauthapp.LoginWithTelegramOIDCInput{
+	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegramOIDC(userauthapp.LoginWithTelegramOIDCInput{
 		Code:    code,
 		State:   state,
 		Context: ctx,
@@ -410,7 +410,7 @@ func (a userLoginTransportAdapter) GetEmailVerificationEnabled(defaultValue bool
 }
 
 func (a userLoginTransportAdapter) Register(ctx context.Context, email, password, code, inviteCode string, agreementAccepted, emailVerificationEnabled bool) (*userdomain.User, string, time.Time, error) {
-	user, token, expiresAt, err := a.auth.Register(email, password, code, inviteCode, agreementAccepted, emailVerificationEnabled)
+	user, token, expiresAt, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).Register(email, password, code, inviteCode, agreementAccepted, emailVerificationEnabled)
 	if err != nil {
 		return user, token, expiresAt, mapUserAuthTransportError(err)
 	}

@@ -53,6 +53,22 @@ func (s *OrderQueryService) requireActiveProfileByUser(userID uint) (*resellerdo
 	return profile, nil
 }
 
+func (s *OrderQueryService) ListUserMembers(userID uint, page, pageSize int) ([]resellercontract.MemberRegistration, int64, error) {
+	profile, err := s.requireActiveProfileByUser(userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, total, err := s.store.ListRegistrations(profile.ID, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range rows {
+		rows[i].MaskedEmail = maskBuyerEmail(rows[i].Email)
+		rows[i].Email = ""
+	}
+	return rows, total, nil
+}
+
 func (s *OrderQueryService) ListUserOrders(userID uint, input resellercontract.OrderListInput) ([]resellercontract.OrderListItem, int64, error) {
 	profile, err := s.requireActiveProfileByUser(userID)
 	if err != nil {

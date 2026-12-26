@@ -106,9 +106,8 @@ const initFiltersFromQuery = () => {
 }
 
 const pageSizeOptions = [10, 20, 50, 100]
-const navBuiltinKeys = ['blog', 'notice', 'about']
 
-const activeTab = ref<'brand' | 'announcement' | 'support' | 'seo' | 'footer' | 'nav'>('brand')
+const activeTab = ref<'brand' | 'announcement' | 'support' | 'seo' | 'footer'>('brand')
 const activeLocale = ref<ResellerLocale>('zh-CN')
 const localeLabels: Record<ResellerLocale, string> = {
   'zh-CN': '简体',
@@ -480,7 +479,6 @@ onMounted(() => {
             <TabsTrigger value="support" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.support') }}</TabsTrigger>
             <TabsTrigger value="seo" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.seo') }}</TabsTrigger>
             <TabsTrigger value="footer" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.footer') }}</TabsTrigger>
-            <TabsTrigger value="nav" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.nav') }}</TabsTrigger>
           </TabsList>
 
           <!-- 品牌 -->
@@ -607,13 +605,6 @@ onMounted(() => {
             <p v-else class="text-sm text-muted-foreground">{{ t('admin.resellerSiteConfigs.emptyLinks') }}</p>
           </TabsContent>
 
-          <!-- 导航 -->
-          <TabsContent value="nav" class="mt-4 space-y-3">
-            <div v-for="key in navBuiltinKeys" :key="key" class="flex items-center justify-between rounded-md border border-border px-3 py-2">
-              <span class="text-sm text-foreground">{{ t(`admin.resellerSiteConfigs.navItems.${key}`) }}</span>
-              <Switch v-model="form.nav_config.builtin[key]" />
-            </div>
-          </TabsContent>
         </Tabs>
 
         <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">

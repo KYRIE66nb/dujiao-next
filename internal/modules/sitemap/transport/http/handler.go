@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dujiao-next/internal/logger"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	"github.com/gin-gonic/gin"
 )
@@ -32,6 +33,10 @@ func NewHandler(sitemap Generator, brand SiteBrandReader) *Handler {
 
 // GetSitemap GET /sitemap.xml
 func (h *Handler) GetSitemap(c *gin.Context) {
+	if resellercontract.RequestResellerID(c.Request.Context()) != 0 {
+		c.Status(404)
+		return
+	}
 	if h == nil || h.sitemap == nil {
 		c.String(503, "sitemap service unavailable")
 		return
@@ -53,7 +58,7 @@ func (h *Handler) GetSitemap(c *gin.Context) {
 func (h *Handler) GetRobots(c *gin.Context) {
 	baseURL := ""
 	body := "User-agent: *\nDisallow:\n"
-	if h != nil && h.sitemap != nil {
+	if h != nil && h.sitemap != nil && resellercontract.RequestResellerID(c.Request.Context()) == 0 {
 		baseURL = h.resolveBaseURL(c)
 		body = h.sitemap.GenerateRobots(baseURL)
 	}

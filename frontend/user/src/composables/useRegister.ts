@@ -4,6 +4,7 @@ import { useUserAuthStore } from '../stores/userAuth'
 import { useI18n } from 'vue-i18n'
 import { debounceAsync } from '../utils/debounce'
 import { useAppStore } from '../stores/app'
+import { normalizeAuthReturnPath } from '../utils/googleRedirect'
 import type { CaptchaPayload } from '../api'
 import ImageCaptcha from '../components/captcha/ImageCaptcha.vue'
 import TurnstileCaptcha from '../components/captcha/TurnstileCaptcha.vue'
@@ -52,9 +53,13 @@ export function useRegister() {
   const registrationEnabled = computed(() => appStore.config?.registration_enabled !== false)
   const emailVerificationEnabled = computed(() => appStore.config?.email_verification_enabled !== false)
   const inviteOnlyEnabled = computed(() => appStore.config?.invite_only_enabled === true)
+  const returnPath = computed(() => normalizeAuthReturnPath(route.query.redirect, ''))
   const loginLink = computed(() => ({
     path: '/auth/login',
-    query: inviteCode.value ? { invite: inviteCode.value } : {},
+    query: {
+      ...(inviteCode.value ? { invite: inviteCode.value } : {}),
+      ...(returnPath.value ? { redirect: returnPath.value } : {}),
+    },
   }))
   const emailDomainAllowlistEnabled = computed(() => appStore.config?.email_domain_allowlist_enabled === true)
   const allowedEmailDomains = computed(() => {
@@ -228,7 +233,7 @@ export function useRegister() {
         agreement_accepted: agreed.value,
         invite_code: inviteOnlyEnabled.value ? inviteCode.value.trim() : undefined,
       })
-      router.push('/me/orders')
+      router.push(returnPath.value || '/me/orders')
     } catch (err: any) {
       error.value = err.message || t('auth.register.errors.registerFailed')
     }

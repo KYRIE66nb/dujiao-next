@@ -777,11 +777,14 @@ func TestResellerAccountingRefundDeductMissingSnapshotSkipsWithoutRollingBack(t 
 func TestResellerAccountingApplyWithdrawLocksSameCurrencyLedgers(t *testing.T) {
 	db := openResellerAccountingServiceTestDB(t)
 	profile := seedResellerAccountingProfile(t, db)
-	now := time.Now()
+	now := time.Now().AddDate(0, 0, -2).Truncate(time.Second)
 	rows := []resellerdomain.LedgerEntry{
 		{ResellerID: profile.ID, Type: resellerdomain.LedgerTypeOrderProfit, Amount: money.FromDecimal(decimal.NewFromInt(10)), Currency: "USD", IdempotencyKey: "order_profit:w-usd-1", Status: resellerdomain.LedgerStatusAvailable, AvailableAt: &now},
 		{ResellerID: profile.ID, Type: resellerdomain.LedgerTypeOrderProfit, Amount: money.FromDecimal(decimal.NewFromInt(15)), Currency: "USD", IdempotencyKey: "order_profit:w-usd-2", Status: resellerdomain.LedgerStatusAvailable, AvailableAt: &now},
 		{ResellerID: profile.ID, Type: resellerdomain.LedgerTypeOrderProfit, Amount: money.FromDecimal(decimal.NewFromInt(20)), Currency: "CNY", IdempotencyKey: "order_profit:w-cny-1", Status: resellerdomain.LedgerStatusAvailable, AvailableAt: &now},
+	}
+	for i := range rows {
+		rows[i].CreatedAt = now
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("seed ledger rows failed: %v", err)
@@ -806,6 +809,10 @@ func TestResellerAccountingApplyWithdrawLocksSameCurrencyLedgers(t *testing.T) {
 	}
 	if len(locked) != 2 {
 		t.Fatalf("expected split and locked two USD rows, got %+v", locked)
+	}
+	var remaining resellerdomain.LedgerEntry
+	if err := db.Where("currency=? AND status=?", "USD", "available").First(&remaining).Error; err != nil || remaining.Amount.String() != "13.00" || !remaining.CreatedAt.Equal(now) {
+		t.Fatalf("split moved or changed the original earning: %+v %v", remaining, err)
 	}
 	for _, row := range locked {
 		if row.Currency != "USD" || row.Status != resellerdomain.LedgerStatusLocked {

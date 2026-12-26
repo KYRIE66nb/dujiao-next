@@ -724,8 +724,8 @@
           "supportDescription": "联系方式",
           "content": "内容",
           "contentDescription": "公告与 SEO",
-          "navigation": "导航",
-          "navigationDescription": "页脚与导航"
+          "navigation": "页脚",
+          "navigationDescription": "页脚链接"
         },
         "nav": {
           "blog": "博客",
@@ -1335,6 +1335,16 @@
     }
   },
   "resellerConsole": {
+    "members": {
+      "title": "我的会员",
+      "description": "仅显示启用注册来源记录后，在本店新注册的会员。已有账号登录不会更改归属。",
+      "signup": "会员注册链接",
+      "apply": "二级分销申请链接",
+      "total": "注册会员 · {count} 人",
+      "empty": "暂无本店新注册会员",
+      "email": "会员邮箱（已脱敏）",
+      "date": "注册时间"
+    },
     "enrollment": {
       "title": "申请成为二级分销商",
       "parent": "上级店铺",

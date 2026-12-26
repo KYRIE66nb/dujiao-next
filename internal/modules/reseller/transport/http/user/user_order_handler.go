@@ -14,6 +14,7 @@ import (
 
 // UserOrderService 是用户中心分销订单只读端点所需的最小用例接口。
 type UserOrderService interface {
+	ListUserMembers(userID uint, page, pageSize int) ([]resellermodule.MemberRegistration, int64, error)
 	ListUserOrders(userID uint, input resellermodule.OrderListInput) ([]resellermodule.OrderListItem, int64, error)
 	GetUserOrderDetail(userID uint, orderNo string) (*resellermodule.OrderDetail, error)
 	StatsUserOrders(userID uint, input resellermodule.OrderListInput) (resellermodule.OrderStats, error)
@@ -29,6 +30,21 @@ func NewUserOrderHandler(orders UserOrderService) *UserOrderHandler {
 		panic("reseller user order handler: orders is nil")
 	}
 	return &UserOrderHandler{orders: orders}
+}
+
+func (h *UserOrderHandler) ListMembers(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	page, size := ginutil.ParsePagination(c)
+	rows, total, err := h.orders.ListUserMembers(uid, page, size)
+	if err != nil {
+		respondUserOrderError(c, err, "error.user_fetch_failed")
+		return
+	}
+	response.SuccessWithPage(c, rows, response.BuildPagination(page, size, total))
 }
 
 // ListOrders 查询当前分销商视角的销售订单。

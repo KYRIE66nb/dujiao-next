@@ -4,7 +4,7 @@ import { useAppStore } from '../stores/app'
 import { useTelegramMiniAppStore } from '../stores/telegramMiniApp'
 import { captureAffiliateFromRoute } from '../utils/affiliate'
 import { templateView } from '../templates/registry'
-import { GOOGLE_REDIRECT_FRONTEND_CALLBACK_PATH } from '../utils/googleRedirect'
+import { GOOGLE_REDIRECT_FRONTEND_CALLBACK_PATH, normalizeAuthReturnPath } from '../utils/googleRedirect'
 import { waitForListScrollSignal } from '../utils/listScrollSignal'
 
 type RouteComponentLoader = () => Promise<unknown>
@@ -240,6 +240,7 @@ const router = createRouter({
                 { path: 'domains', name: 'reseller-domains', component: () => import('../views/reseller/ResellerDomains.vue') },
                 { path: 'site', name: 'reseller-site', component: () => import('../views/reseller/ResellerSiteConfig.vue') },
                 { path: 'team', name: 'reseller-team', component: () => import('../views/reseller/ResellerTeam.vue') },
+                { path: 'members', name: 'reseller-members', component: () => import('../views/reseller/ResellerMembers.vue') },
                 { path: 'products', name: 'reseller-products', component: () => import('../views/reseller/ResellerProducts.vue') },
                 { path: 'orders', name: 'reseller-orders', component: () => import('../views/reseller/ResellerOrders.vue') },
                 { path: 'orders/:order_no', name: 'reseller-order-detail', component: () => import('../views/reseller/ResellerOrderDetail.vue') },
@@ -349,6 +350,10 @@ router.beforeEach(async (to, _from, next) => {
         await appStore.loadConfig()
     }
 
+    if (appStore.isResellerTenant && ['blog', 'blog-detail', 'notice', 'about'].includes(String(to.name))) {
+        next('/')
+        return
+    }
     if (to.meta.requiresUserAuth) {
         if (!userAuthStore.isAuthenticated) {
             const redirect = encodeURIComponent(to.fullPath)
@@ -364,7 +369,7 @@ router.beforeEach(async (to, _from, next) => {
     }
     else if (to.meta.userGuest) {
         if (userAuthStore.isAuthenticated) {
-            next('/me/orders')
+            next(normalizeAuthReturnPath(to.query.redirect))
         } else {
             next()
         }

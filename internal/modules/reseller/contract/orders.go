@@ -109,8 +109,16 @@ type OrderSnapshotRow struct {
 // OrderStatsRow 分销商视角销售订单统计聚合行。
 type OrderStatsRow OrderStats
 
+// MemberRegistration 仅用于注册来源统计，原始邮箱不参与响应序列化。
+type MemberRegistration struct {
+	Email       string    `json:"-"`
+	MaskedEmail string    `json:"email" gorm:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 // OrderQueryStore 是分销销售订单只读查询用例所需的最小持久化端口。
 type OrderQueryStore interface {
+	ListRegistrations(resellerID uint, page, pageSize int) ([]MemberRegistration, int64, error)
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	GetProfileByID(id uint) (*resellerdomain.Profile, error)
 	ListOrderSnapshotsByReseller(filter OrderSnapshotListFilter) ([]OrderSnapshotRow, int64, error)

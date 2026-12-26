@@ -370,16 +370,20 @@ func (s *SiteConfigService) ApplyPublicConfigOverlay(ctx context.Context, tenant
 	}
 	// 主站的统计/客服等自定义脚本不能在白标分销站上运行，否则主站能看到分销站顾客
 	out["scripts"] = []interface{}{}
-	brand, _ := out["brand"].(map[string]interface{})
-	if brand == nil {
-		brand = map[string]interface{}{}
-	}
 	brandHost := tenant.Host
 	if strings.TrimSpace(brandHost) == "" {
 		brandHost = tenant.PrimaryDomain
 	}
-	brand["site_url"] = mailbrand.ResellerFallback(brandHost).SiteURL
-	out["brand"] = brand
+	// 先清空主站品牌和内容，再叠加分站配置。登录方式与注册协议沿用统一账号设置。
+	fallback := mailbrand.ResellerFallback(brandHost)
+	out["brand"] = map[string]interface{}{"site_name": fallback.SiteName, "site_url": fallback.SiteURL}
+	out["seo"] = map[string]interface{}{}
+	out["contact"] = map[string]interface{}{}
+	out["footer_links"] = []interface{}{}
+	delete(out, "about")
+	delete(out, "announcement")
+	delete(out, "affiliate")
+	out["nav_config"] = storeNavigation(nil)
 	if s == nil || s.repo == nil {
 		return out, nil
 	}
@@ -399,6 +403,17 @@ func (s *SiteConfigService) ApplyPublicConfigOverlay(ctx context.Context, tenant
 	}
 	applyResellerSiteConfigToPublicConfig(out, cfg)
 	return out, nil
+}
+
+func storeNavigation(saved jsonmap.JSON) map[string]interface{} {
+	items := saved["custom_items"]
+	if items == nil {
+		items = []interface{}{}
+	}
+	return map[string]interface{}{
+		"builtin":      map[string]bool{"blog": false, "notice": false, "about": false},
+		"custom_items": items,
+	}
 }
 
 func clonePublicConfigMap(in map[string]interface{}) map[string]interface{} {
@@ -510,9 +525,7 @@ func applyResellerSiteConfigToPublicConfig(out map[string]interface{}, cfg *rese
 	if len(cfg.FooterLinksJSON) > 0 {
 		out["footer_links"] = footerItemsFromEnvelope(cfg.FooterLinksJSON)
 	}
-	if len(cfg.NavConfigJSON) > 0 {
-		out["nav_config"] = cfg.NavConfigJSON
-	}
+	out["nav_config"] = storeNavigation(cfg.NavConfigJSON)
 }
 
 func parseOverlayBool(raw interface{}) bool {

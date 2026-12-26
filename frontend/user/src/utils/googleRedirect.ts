@@ -60,12 +60,20 @@ const CALLBACK_QUERY_KEYS = new Set(['flow', 'error'])
 const DEFAULT_LOGIN_RETURN_PATH = '/me/orders'
 const BIND_RETURN_PATH = '/me/security'
 
-export const normalizeGoogleRedirectReturnPath = (
+// 邮箱注册、登录和第三方登录共享同一份站内回跳规则，不接受认证页或外站。
+export const normalizeAuthReturnPath = (
   value: unknown,
   fallback = DEFAULT_LOGIN_RETURN_PATH,
 ): string => {
   const path = typeof value === 'string' ? value.trim() : ''
-  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
+  if (!path.startsWith('/') || path.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(path)) {
+    return fallback
+  }
+  try {
+    const pathname = decodeURIComponent(path.split(/[?#]/, 1)[0] || '')
+    if (/[\\%?#\u0000-\u001f\u007f]/.test(pathname) || pathname.includes('//') || /(?:^|\/)\.{1,2}(?:\/|$)/.test(pathname)) return fallback
+    if (pathname !== '/' && !/^\/(?:me|reseller|orders|recharge-orders|products|categories|cart|checkout|pay|guest|blog|notice|about|terms|privacy)(?:\/|$)/.test(pathname)) return fallback
+  } catch {
     return fallback
   }
   return path
@@ -79,7 +87,7 @@ export const createGoogleRedirectIntent = (
   flow,
   returnPath: flow === 'bind'
     ? BIND_RETURN_PATH
-    : normalizeGoogleRedirectReturnPath(returnPath),
+    : normalizeAuthReturnPath(returnPath),
   issuedAt,
 })
 

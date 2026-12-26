@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { bannerAPI } from '../api'
+import { useAppStore } from '../stores/app'
 import { getImageUrl } from '../utils/image'
 import { useLocalized } from './useProduct'
 
@@ -11,7 +12,8 @@ export function useBannerCarousel() {
   const { getLocalizedText } = useLocalized()
 
   const banners = ref<any[]>([])
-  const bannerLoading = ref(true)
+  const appStore = useAppStore()
+  const bannerLoading = ref(!appStore.isResellerTenant)
   const currentBannerIndex = ref(0)
   let heroAutoPlayTimer: ReturnType<typeof setInterval> | null = null
 
@@ -134,6 +136,10 @@ export function useBannerCarousel() {
   }
 
   const loadBanners = async () => {
+    if (appStore.isResellerTenant) {
+      bannerLoading.value = false
+      return
+    }
     bannerLoading.value = true
     try {
       const response = await bannerAPI.list({ position: 'home_hero', limit: 5 })
