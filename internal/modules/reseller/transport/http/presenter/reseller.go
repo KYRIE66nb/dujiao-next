@@ -58,11 +58,12 @@ type ResellerWithdrawResp struct {
 }
 
 type ResellerDashboardResp struct {
-	Opened                 bool                        `json:"opened"`
-	Profile                *ResellerProfileSummaryResp `json:"profile,omitempty"`
-	Balances               []ResellerBalanceResp       `json:"balances,omitempty"`
-	WithdrawEnabled        bool                        `json:"withdraw_enabled"`
-	WithdrawDisabledReason string                      `json:"withdraw_disabled_reason,omitempty"`
+	Commissions            []resellercontract.CommissionSummary `json:"commissions,omitempty"`
+	Opened                 bool                                 `json:"opened"`
+	Profile                *ResellerProfileSummaryResp          `json:"profile,omitempty"`
+	Balances               []ResellerBalanceResp                `json:"balances,omitempty"`
+	WithdrawEnabled        bool                                 `json:"withdraw_enabled"`
+	WithdrawDisabledReason string                               `json:"withdraw_disabled_reason,omitempty"`
 }
 
 type ResellerManagementProfileResp struct {

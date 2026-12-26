@@ -166,6 +166,7 @@ func (r *Store) scanOrderOverview(startAt, endAt time.Time, out *resellercontrac
 	}
 	var orders orderScan
 	err := r.db.Model(&orderdomain.Order{}).
+		Where("orders.status <> ?", constants.OrderStatusCanceled).
 		Where("orders.deleted_at IS NULL AND orders.reseller_id IS NOT NULL AND orders.parent_id IS NULL AND orders.created_at >= ? AND orders.created_at < ?", startAt, endAt).
 		Select(`
 			COUNT(1) AS orders_total,
@@ -220,6 +221,7 @@ func (r *Store) scanTopResellers(startAt, endAt time.Time) ([]resellercontract.O
 			MAX(orders.created_at) AS last_order_at
 		`, resellerOperationsPaidStatuses()).
 		Joins("JOIN orders ON orders.reseller_id = reseller_profiles.id AND orders.parent_id IS NULL AND orders.created_at >= ? AND orders.created_at < ? AND orders.deleted_at IS NULL", startAt, endAt).
+		Where("orders.status <> ?", constants.OrderStatusCanceled).
 		Joins("LEFT JOIN users ON users.id = reseller_profiles.user_id AND users.deleted_at IS NULL").
 		Joins("LEFT JOIN (SELECT reseller_id, COUNT(1) AS active_domains FROM reseller_domains WHERE status = ? AND deleted_at IS NULL GROUP BY reseller_id) AS domain_counts ON domain_counts.reseller_id = reseller_profiles.id", resellerdomain.DomainStatusActive).
 		Joins("LEFT JOIN reseller_site_configs ON reseller_site_configs.reseller_id = reseller_profiles.id AND reseller_site_configs.deleted_at IS NULL").
@@ -260,6 +262,7 @@ func (r *Store) scanPeriodCurrencyRows(startAt, endAt time.Time) ([]resellercont
 	}
 	orderRows := []orderCurrencyScan{}
 	if err := r.db.Model(&orderdomain.Order{}).
+		Where("status <> ?", constants.OrderStatusCanceled).
 		Select(`
 			currency,
 			COUNT(1) AS orders_total,

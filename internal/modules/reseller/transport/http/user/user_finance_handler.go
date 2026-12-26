@@ -62,7 +62,11 @@ func (h *UserFinanceHandler) GetDashboard(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeInternal, "error.user_fetch_failed", err)
 		return
 	}
-	response.Success(c, dto.NewResellerDashboardResp(data.Opened, data.Profile, data.Balances, data.WithdrawEnabled, data.WithdrawDisabledReason))
+	resp := dto.NewResellerDashboardResp(data.Opened, data.Profile, data.Balances, data.WithdrawEnabled, data.WithdrawDisabledReason)
+	if data.Opened {
+		resp.Commissions = data.Commissions
+	}
+	response.Success(c, resp)
 }
 
 // ListBalanceAccounts 查询当前用户的分销余额账户。
@@ -130,6 +134,7 @@ func (h *UserFinanceHandler) ListWithdraws(c *gin.Context) {
 }
 
 func (h *UserFinanceHandler) WithdrawalPolicy(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	if _, ok := ginutil.GetUserID(c); !ok {
 		return
 	}

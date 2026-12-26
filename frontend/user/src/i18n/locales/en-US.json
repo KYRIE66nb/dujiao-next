@@ -1418,7 +1418,25 @@
       "net": "Net",
       "supply": "Team supply"
     },
+    "sales": {
+      "excludes": "Excludes canceled orders",
+      "paid": "Paid orders",
+      "paidHint": "Excludes full refunds",
+      "net_sales": "Net sales",
+      "net_commission": "Store net commission",
+      "refunded": "Refunds deducted: {amount}",
+      "earned": "Orders earning commission: {count}",
+      "settlement": "Commission settlement",
+      "total": "Total net commission",
+      "supply": "Includes {amount} in supply earnings",
+      "commission": "Net commission",
+      "original": "Original margin",
+      "failed": "Statistics unavailable. Please refresh."
+    },
     "policy": {
+      "gap": "You need {amount} more to reach the minimum.",
+      "changed": "Withdrawal rules changed. Review them before submitting again.",
+      "refresh": "Refresh rules",
       "conditions": "Minimum {minimum} · Daily limit: {limit}",
       "unlimited": "Unlimited",
       "manual": "Fee determined by the main store at review.",
@@ -1656,6 +1674,8 @@
       "currencyKinds": "Currencies",
       "statusAll": "All statuses",
       "statusMap": {
+        "fulfilling": "Processing",
+        "partially_delivered": "Partially delivered",
         "pending_payment": "Pending payment",
         "paid": "Paid",
         "completed": "Completed",

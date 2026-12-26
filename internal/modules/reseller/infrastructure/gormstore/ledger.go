@@ -171,6 +171,20 @@ func (r *Store) ListDueLedgerScopes(now time.Time) ([]resellercontract.LedgerSco
 	return scopes, nil
 }
 
+// CommissionSummary 按当前收款方汇总本店和供货佣金，提现拆分只改变状态。
+func (r *Store) CommissionSummary(resellerID uint) ([]resellercontract.CommissionSummary, error) {
+	var rows []resellercontract.CommissionSummary
+	err := r.db.Model(&resellerdomain.LedgerEntry{}).
+		Where("reseller_id = ? AND status <> ? AND deleted_at IS NULL", resellerID, resellerdomain.LedgerStatusCanceled).
+		Where("type IN ?", []string{resellerdomain.LedgerTypeOrderProfit, resellerdomain.LedgerTypeRefundDeduct}).
+		Select(`currency, SUM(amount) AS net,
+			SUM(CASE WHEN supply_income THEN amount ELSE 0 END) AS supply_net,
+			SUM(CASE WHEN status = ? THEN amount ELSE 0 END) AS pending,
+			SUM(CASE WHEN status = ? THEN amount ELSE 0 END) AS withdrawn`, resellerdomain.LedgerStatusPendingConfirm, resellerdomain.LedgerStatusWithdrawn).
+		Group("currency").Order("currency").Scan(&rows).Error
+	return rows, err
+}
+
 // ListLedgerEntries 分页列出分销账务流水。
 func (r *Store) ListLedgerEntries(filter resellercontract.LedgerListFilter) ([]resellerdomain.LedgerEntry, int64, error) {
 	rows := make([]resellerdomain.LedgerEntry, 0)

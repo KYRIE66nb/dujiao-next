@@ -14,6 +14,10 @@ type accountingQueryStoreStub struct {
 	err      error
 }
 
+func (s accountingQueryStoreStub) CommissionSummary(resellerID uint) ([]resellercontract.CommissionSummary, error) {
+	return nil, s.err
+}
+
 func (s accountingQueryStoreStub) GetProfileByUserID(userID uint) (*resellerdomain.Profile, error) {
 	return s.profile, s.err
 }

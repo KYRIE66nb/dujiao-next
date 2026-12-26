@@ -98,6 +98,83 @@ func seedResellerAccountingOrder(t *testing.T, db *gorm.DB, orderNo string) orde
 	return order
 }
 
+func TestResellerSalesStats(t *testing.T) {
+	db := openResellerAccountingRepoTestDB(t)
+	p := seedResellerAccountingProfile(t, db)
+	store := New(db)
+	now := time.Now()
+	for _, status := range []string{constants.OrderStatusCanceled, constants.OrderStatusCompleted} {
+		o := orderdomain.Order{OrderNo: status, Status: status, Currency: "USD", TotalAmount: money.FromDecimal(decimal.NewFromInt(100)), ResellerID: &p.ID}
+		if status == constants.OrderStatusCompleted {
+			o.PaidAt = &now
+		}
+		if err := db.Create(&o).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CreateOrderSnapshot(&resellerdomain.OrderSnapshot{OrderID: o.ID, ResellerID: p.ID, Currency: o.Currency, ResellerAmount: o.TotalAmount}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := store.StatsOrderSnapshotsByReseller(resellercontract.OrderSnapshotListFilter{ResellerID: p.ID})
+	if err != nil || stats.Total != 1 || stats.ByStatus["canceled"] != 0 || stats.ByCurrency["USD"] != 1 {
+		t.Fatalf("expected 1 non-canceled sale, got %+v, error %v", stats, err)
+	}
+}
+
+func TestSalesStatsRefundsSplitsAndCurrencies(t *testing.T) {
+	db := openResellerAccountingRepoTestDB(t)
+	p := seedResellerAccountingProfile(t, db)
+	supplier := seedResellerAccountingProfile(t, db)
+	repo := New(db)
+	now := time.Now()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	amount := func(s string) money.Amount { return money.FromDecimal(decimal.RequireFromString(s)) }
+	order := func(status, currency, refund string) uint {
+		o := orderdomain.Order{OrderNo: status, Status: status, ResellerID: &p.ID, Currency: currency, TotalAmount: amount("10"), RefundedAmount: amount(refund), PaidAt: &now}
+		if status == constants.OrderStatusPendingPayment {
+			o.PaidAt = nil
+		}
+		must(db.Create(&o).Error)
+		must(repo.CreateOrderSnapshot(&resellerdomain.OrderSnapshot{OrderID: o.ID, ResellerID: p.ID, Currency: currency, ResellerAmount: o.TotalAmount, ProfitEligible: true}))
+		return o.ID
+	}
+	id := order(constants.OrderStatusPartiallyRefunded, "CNY", "2.01")
+	order(constants.OrderStatusRefunded, "CNY", "10")
+	order(constants.OrderStatusPendingPayment, "CNY", "0")
+	order(constants.OrderStatusFulfilling, "USD", "0")
+	for i, entry := range []resellerdomain.LedgerEntry{
+		{ResellerID: p.ID, Type: "order_profit", Status: "withdrawn", Amount: amount("1.00")},
+		{ResellerID: p.ID, Type: "order_profit", Status: "available", Amount: amount("2.00")},
+		{ResellerID: p.ID, Type: "refund_deduct", Status: "available", Amount: amount("-0.60")},
+		{ResellerID: supplier.ID, Type: "order_profit", Status: "pending_confirm", SupplyIncome: true, Amount: amount("4.00")},
+	} {
+		entry.IdempotencyKey = fmt.Sprintf("demo-%d", i)
+		entry.OrderID, entry.Currency = &id, "CNY"
+		must(db.Create(&entry).Error)
+	}
+	stats, err := repo.StatsOrderSnapshotsByReseller(resellercontract.OrderSnapshotListFilter{ResellerID: p.ID})
+	must(err)
+	a := stats.Amounts["CNY"]
+	if stats.Total != 4 || stats.PaidOrders != 2 || a.NetSales.String() != "7.99" || a.Refunds.String() != "12.01" || a.NetCommission.String() != "2.40" || a.CommissionOrders != 1 || stats.Amounts["USD"].NetSales.String() != "10.00" {
+		t.Fatalf("sales or commission counted twice: %+v", stats)
+	}
+	filtered, err := repo.StatsOrderSnapshotsByReseller(resellercontract.OrderSnapshotListFilter{ResellerID: p.ID, Status: constants.OrderStatusRefunded})
+	must(err)
+	if filtered.Total != 1 || filtered.PaidOrders != 0 || !filtered.Amounts["CNY"].NetSales.IsZero() || !filtered.Amounts["CNY"].NetCommission.IsZero() {
+		t.Fatalf("filter mismatch: %+v", filtered)
+	}
+	rows, err := repo.CommissionSummary(supplier.ID)
+	must(err)
+	if len(rows) != 1 || rows[0].Pending.String() != "4.00" || rows[0].SupplyNet.String() != "4.00" {
+		t.Fatalf("supplier commission missing: %+v", rows)
+	}
+}
+
 func TestResellerAccountingRepositoryLedgerIdempotency(t *testing.T) {
 	db := openResellerAccountingRepoTestDB(t)
 	profile := seedResellerAccountingProfile(t, db)

@@ -17,6 +17,10 @@ const (
 var messages = map[string]map[string]string{
 	LocaleZH: {
 		"error.reseller_team_invalid":                    "邀请码无效、上级未获授权或无权操作该店铺。",
+		"error.reseller_withdraw_minimum":                "提现金额低于当前最低提现金额。",
+		"error.reseller_withdraw_channel":                "请选择当前支持的提现渠道。",
+		"error.reseller_withdraw_limit":                  "已达到今日提现次数上限，请明天再试。",
+		"error.reseller_withdraw_fee_high":               "提现金额必须大于手续费。",
 		"error.reseller_withdraw_policy":                 "请检查分销提现渠道、最低金额、每日次数与手续费。",
 		"error.reseller_withdraw_hold":                   "关联订单已退款、账户被冻结或余额不足，请先核对并驳回异常申请。",
 		"error.reseller_policy_invalid":                  "请检查渠道、最低金额、每日限次及手续费，百分比必须小于 100。",
@@ -427,6 +431,10 @@ var messages = map[string]map[string]string{
 	},
 	LocaleTW: {
 		"error.reseller_team_invalid":                    "邀請碼無效、上級未獲授權或無權操作該店鋪。",
+		"error.reseller_withdraw_minimum":                "提現金額低於目前最低提現金額。",
+		"error.reseller_withdraw_channel":                "請選擇目前支援的提現渠道。",
+		"error.reseller_withdraw_limit":                  "已達今日提現次數上限，請明天再試。",
+		"error.reseller_withdraw_fee_high":               "提現金額必須大於手續費。",
 		"error.reseller_withdraw_policy":                 "請檢查分銷提現渠道、最低金額、每日次數與手續費。",
 		"error.reseller_withdraw_hold":                   "關聯訂單已退款、帳戶已凍結或餘額不足，請先核對並駁回異常申請。",
 		"error.reseller_policy_invalid":                  "請檢查渠道、最低金額、每日限次與手續費，百分比必須小於 100。",
@@ -837,6 +845,10 @@ var messages = map[string]map[string]string{
 	},
 	LocaleEN: {
 		"error.reseller_team_invalid":                    "Invalid invitation, unauthorized supplier or inaccessible store.",
+		"error.reseller_withdraw_minimum":                "The amount is below the current withdrawal minimum.",
+		"error.reseller_withdraw_channel":                "Please choose a supported withdrawal channel.",
+		"error.reseller_withdraw_limit":                  "Daily withdrawal limit reached. Try again tomorrow.",
+		"error.reseller_withdraw_fee_high":               "The withdrawal amount must exceed the fee.",
 		"error.reseller_withdraw_policy":                 "Check withdrawal channels, minimum, daily limit and fee.",
 		"error.reseller_withdraw_hold":                   "A linked order was refunded or this account has a hold or a shortfall. Review the request before rejecting it.",
 		"error.reseller_policy_invalid":                  "Check the channels, minimum, daily limit and fee. Percentages must be below 100.",

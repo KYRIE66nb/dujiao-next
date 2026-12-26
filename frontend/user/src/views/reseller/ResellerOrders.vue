@@ -2,11 +2,7 @@
   <div class="space-y-5">
     <ResellerSectionHeader :title="t('resellerConsole.orders.title')" :description="t('resellerConsole.orders.description')" />
 
-    <div v-if="stats" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <ResellerMetricCard :label="t('resellerConsole.dashboard.orderTotal')" :value="stats.total" :icon="ShoppingBag" tone="accent" />
-      <ResellerMetricCard :label="t('resellerConsole.orders.paidOrders')" :value="stats.by_status?.paid || 0" :icon="CheckCircle2" tone="success" />
-      <ResellerMetricCard :label="t('resellerConsole.orders.currencyKinds')" :value="Object.keys(stats.by_currency || {}).length" :icon="Banknote" tone="info" />
-    </div>
+    <ResellerSalesMetrics v-if="stats" :stats="stats" />
 
     <ResellerFilterBar @search="reload" @reset="resetFilters">
       <template #fields>
@@ -61,7 +57,7 @@
             <TableHead class="px-4">{{ t('resellerConsole.orders.orderNo') }}</TableHead>
             <TableHead class="px-4">{{ t('resellerConsole.orders.status') }}</TableHead>
             <TableHead class="px-4 text-right">{{ t('resellerConsole.orders.totalAmount') }}</TableHead>
-            <TableHead class="px-4 text-right">{{ t('resellerConsole.orders.profitAmount') }}</TableHead>
+            <TableHead class="px-4 text-right">{{ t('resellerConsole.sales.commission') }}</TableHead>
             <TableHead class="px-4">
               <span class="inline-flex items-center gap-1">
                 {{ t('resellerConsole.orders.profitStatus') }}
@@ -82,7 +78,7 @@
             <TableCell class="px-4 py-3 tabular-nums text-xs text-foreground">{{ row.order_no }}</TableCell>
             <TableCell class="px-4 py-3"><ResellerStatusBadge :label="statusLabel(row.status)" :tone="statusTone(row.status)" /></TableCell>
             <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.total_amount, row.currency) }}</TableCell>
-            <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.profit_amount, row.currency) }}</TableCell>
+            <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.net_commission, row.currency) }}</TableCell>
             <TableCell class="px-4 py-3"><ResellerStatusBadge :label="profitLabel(row.profit_status)" :tone="profitTone(row.profit_status)" /></TableCell>
             <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatResellerConsoleDate(row.created_at) }}</TableCell>
             <TableCell class="px-4 py-3 text-right">
@@ -105,8 +101,8 @@
               <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.total_amount, row.currency) }}</dd>
             </div>
             <div>
-              <dt class="text-muted-foreground">{{ t('resellerConsole.orders.profitAmount') }}</dt>
-              <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.profit_amount, row.currency) }}</dd>
+              <dt class="text-muted-foreground">{{ t('resellerConsole.sales.commission') }}</dt>
+              <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.net_commission, row.currency) }}</dd>
             </div>
             <div>
               <dt class="text-muted-foreground">{{ t('resellerConsole.orders.profitStatus') }}</dt>
@@ -139,7 +135,7 @@
 import { computed, onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Banknote, CheckCircle2, ChevronRight, ShoppingBag } from 'lucide-vue-next'
+import { AlertTriangle, ChevronRight, ShoppingBag } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -148,7 +144,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/compon
 import ResellerDataTable from '../../components/reseller-console/ResellerDataTable.vue'
 import ResellerFilterBar from '../../components/reseller-console/ResellerFilterBar.vue'
 import ResellerHint from '../../components/reseller-console/ResellerHint.vue'
-import ResellerMetricCard from '../../components/reseller-console/ResellerMetricCard.vue'
+import ResellerSalesMetrics from '../../components/reseller-console/ResellerSalesMetrics.vue'
 import ResellerPageState from '../../components/reseller-console/ResellerPageState.vue'
 import ResellerRecordCard from '../../components/reseller-console/ResellerRecordCard.vue'
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
@@ -166,7 +162,7 @@ const router = useRouter()
 const { loading, error, rows, stats, pagination, load, loadStats } = useResellerOrders()
 const filters = reactive({ order_no: '', status: 'all', created_from: '', created_to: '' })
 
-const statusOptions = ['pending_payment', 'paid', 'completed', 'partially_refunded', 'refunded', 'canceled']
+const statusOptions = ['pending_payment', 'paid', 'fulfilling', 'partially_delivered', 'delivered', 'completed', 'partially_refunded', 'refunded', 'canceled']
 
 const hasActiveFilter = computed(() =>
   Boolean(filters.order_no || (filters.status && filters.status !== 'all') || filters.created_from || filters.created_to),

@@ -153,6 +153,8 @@ export const resellerOrderStatusColor = (status?: string): string => {
       return '#0ea5e9'
     case 'delivered':
       return '#14b8a6'
+    case 'partially_delivered':
+      return '#8b5cf6'
     case 'pending_payment':
       return '#f59e0b'
     case 'partially_refunded':

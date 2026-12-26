@@ -48,6 +48,7 @@ func TestResellerOperationsRepositoryOverviewAggregatesLifecycleAndOrders(t *tes
 	now := time.Now().UTC()
 	seedResellerOperationsOrder(t, db, active, "ROPS-PAID-1", constants.OrderStatusPaid, "100.00", now.Add(-time.Hour))
 	seedResellerOperationsOrder(t, db, active, "ROPS-PENDING-1", constants.OrderStatusPendingPayment, "80.00", now.Add(-time.Hour))
+	seedResellerOperationsOrder(t, db, active, "ROPS-CANCEL-1", constants.OrderStatusCanceled, "80.00", now.Add(-time.Hour))
 	seedResellerOperationsOrder(t, db, frozen, "ROPS-COMPLETE-1", constants.OrderStatusCompleted, "90.00", now.Add(-time.Hour))
 	if err := db.Create(&resellerdomain.Domain{
 		ResellerID:         active.ID,

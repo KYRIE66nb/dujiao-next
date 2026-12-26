@@ -1,11 +1,18 @@
 package contract
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
-	ErrTeamInvalid    = errors.New("invalid reseller team or invitation")
-	ErrWithdrawPolicy = errors.New("withdrawal policy rejected")
-	ErrWithdrawHold   = errors.New("withdrawal needs reconciliation")
+	ErrTeamInvalid        = errors.New("invalid reseller team or invitation")
+	ErrWithdrawPolicy     = errors.New("withdrawal policy rejected")
+	ErrWithdrawMinimum    = fmt.Errorf("%w: minimum", ErrWithdrawPolicy)
+	ErrWithdrawChannel    = fmt.Errorf("%w: channel", ErrWithdrawPolicy)
+	ErrWithdrawLimit      = fmt.Errorf("%w: daily limit", ErrWithdrawPolicy)
+	ErrWithdrawFeeTooHigh = fmt.Errorf("%w: fee", ErrWithdrawPolicy)
+	ErrWithdrawHold       = errors.New("withdrawal needs reconciliation")
 	// ErrNotOpened 表示用户尚未开通分销商资料。
 	ErrNotOpened = errors.New("reseller not opened")
 	// ErrProfileInactive 表示分销商资料未处于可用状态。

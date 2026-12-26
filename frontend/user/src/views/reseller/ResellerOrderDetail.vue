@@ -130,8 +130,12 @@
               <dd class="tabular-nums text-foreground/80">{{ formatResellerConsoleAmount(detail.base_amount, detail.currency) }}</dd>
             </div>
             <div class="flex items-center justify-between gap-3 border-t pt-3">
-              <dt class="font-semibold text-foreground">{{ t('resellerConsole.orders.profitAmount') }}</dt>
-              <dd class="tabular-nums text-base font-bold text-success">{{ formatResellerConsoleAmount(detail.profit_amount, detail.currency) }}</dd>
+              <dt class="text-muted-foreground">{{ t('resellerConsole.sales.original') }}</dt>
+              <dd class="tabular-nums">{{ formatResellerConsoleAmount(detail.profit_amount, detail.currency) }}</dd>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <dt class="font-semibold text-foreground">{{ t('resellerConsole.sales.commission') }}</dt>
+              <dd class="tabular-nums text-base font-bold text-success">{{ formatResellerConsoleAmount(detail.net_commission, detail.currency) }}</dd>
             </div>
             <div class="flex items-center justify-between gap-3">
               <dt class="text-muted-foreground">{{ t('resellerConsole.orders.profitStatus') }}</dt>

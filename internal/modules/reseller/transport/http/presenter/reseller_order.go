@@ -9,18 +9,19 @@ import (
 )
 
 type ResellerOrderResp struct {
-	OrderNo      string       `json:"order_no"`
-	Status       string       `json:"status"`
-	Currency     string       `json:"currency"`
-	TotalAmount  money.Amount `json:"total_amount"`
-	BaseAmount   money.Amount `json:"base_amount"`
-	ProfitAmount money.Amount `json:"profit_amount"`
-	ProfitStatus string       `json:"profit_status"`
-	Domain       string       `json:"domain"`
-	BuyerLabel   string       `json:"buyer_label"`
-	ItemsCount   int          `json:"items_count"`
-	CreatedAt    time.Time    `json:"created_at"`
-	PaidAt       *time.Time   `json:"paid_at,omitempty"`
+	OrderNo       string       `json:"order_no"`
+	Status        string       `json:"status"`
+	Currency      string       `json:"currency"`
+	TotalAmount   money.Amount `json:"total_amount"`
+	BaseAmount    money.Amount `json:"base_amount"`
+	ProfitAmount  money.Amount `json:"profit_amount"`
+	NetCommission money.Amount `json:"net_commission"`
+	ProfitStatus  string       `json:"profit_status"`
+	Domain        string       `json:"domain"`
+	BuyerLabel    string       `json:"buyer_label"`
+	ItemsCount    int          `json:"items_count"`
+	CreatedAt     time.Time    `json:"created_at"`
+	PaidAt        *time.Time   `json:"paid_at,omitempty"`
 }
 
 type ResellerOrderItemResp struct {
@@ -42,25 +43,28 @@ type ResellerOrderDetailResp struct {
 }
 
 type ResellerOrderStatsResp struct {
-	Total      int64            `json:"total"`
-	ByStatus   map[string]int64 `json:"by_status"`
-	ByCurrency map[string]int64 `json:"by_currency"`
+	Total      int64                                  `json:"total"`
+	PaidOrders int64                                  `json:"paid_orders"`
+	Amounts    map[string]resellermodule.SalesAmounts `json:"amounts"`
+	ByStatus   map[string]int64                       `json:"by_status"`
+	ByCurrency map[string]int64                       `json:"by_currency"`
 }
 
 func NewResellerOrderResp(row resellermodule.OrderListItem) ResellerOrderResp {
 	return ResellerOrderResp{
-		OrderNo:      row.OrderNo,
-		Status:       row.Status,
-		Currency:     row.Currency,
-		TotalAmount:  row.TotalAmount,
-		BaseAmount:   row.BaseAmount,
-		ProfitAmount: row.ProfitAmount,
-		ProfitStatus: row.ProfitStatus,
-		Domain:       row.Domain,
-		BuyerLabel:   row.BuyerLabel,
-		ItemsCount:   row.ItemsCount,
-		CreatedAt:    row.CreatedAt,
-		PaidAt:       row.PaidAt,
+		OrderNo:       row.OrderNo,
+		Status:        row.Status,
+		Currency:      row.Currency,
+		TotalAmount:   row.TotalAmount,
+		BaseAmount:    row.BaseAmount,
+		ProfitAmount:  row.ProfitAmount,
+		NetCommission: row.NetCommission,
+		ProfitStatus:  row.ProfitStatus,
+		Domain:        row.Domain,
+		BuyerLabel:    row.BuyerLabel,
+		ItemsCount:    row.ItemsCount,
+		CreatedAt:     row.CreatedAt,
+		PaidAt:        row.PaidAt,
 	}
 }
 
@@ -98,6 +102,8 @@ func NewResellerOrderDetailResp(row *resellermodule.OrderDetail) ResellerOrderDe
 func NewResellerOrderStatsResp(stats resellermodule.OrderStats) ResellerOrderStatsResp {
 	return ResellerOrderStatsResp{
 		Total:      stats.Total,
+		PaidOrders: stats.PaidOrders,
+		Amounts:    stats.Amounts,
 		ByStatus:   stats.ByStatus,
 		ByCurrency: stats.ByCurrency,
 	}

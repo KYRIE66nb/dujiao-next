@@ -145,15 +145,18 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 		return nil, err
 	}
 	minimum, _ := decimal.NewFromString(policy.Minimum)
-	if amount.LessThan(minimum) || (len(policy.Channels) > 0 && !slices.Contains(policy.Channels, channel)) {
-		return nil, resellercontract.ErrWithdrawPolicy
+	if amount.LessThan(minimum) {
+		return nil, resellercontract.ErrWithdrawMinimum
+	}
+	if len(policy.Channels) > 0 && !slices.Contains(policy.Channels, channel) {
+		return nil, resellercontract.ErrWithdrawChannel
 	}
 	fee, _ := decimal.NewFromString(policy.Fee)
 	if policy.FeeMode == "percent" {
 		fee = fee.Mul(amount).DivRound(decimal.NewFromInt(100), 2)
 	}
 	if fee.GreaterThanOrEqual(amount) {
-		return nil, resellercontract.ErrWithdrawPolicy
+		return nil, resellercontract.ErrWithdrawFeeTooHigh
 	}
 	var createdID uint
 	err = s.store.WithinWithdrawTransaction(func(store resellercontract.AccountingWithdrawStore) error {
@@ -172,7 +175,7 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 				return err
 			}
 			if count >= int64(policy.DailyLimit) {
-				return resellercontract.ErrWithdrawPolicy
+				return resellercontract.ErrWithdrawLimit
 			}
 		}
 		balance, err := store.GetOrCreateBalanceAccountForUpdate(resellerID, currency)

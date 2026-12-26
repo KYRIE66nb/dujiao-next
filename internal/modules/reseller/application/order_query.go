@@ -14,6 +14,7 @@ import (
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/jsonmap"
+	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
 )
 
@@ -136,19 +137,35 @@ func orderSnapshotFilter(resellerID uint, input resellercontract.OrderListInput)
 func buildOrderListItem(row resellercontract.OrderSnapshotRow) resellercontract.OrderListItem {
 	order := row.Order
 	snapshot := row.Snapshot
+	net := decimal.Zero
+	refundRecorded := order.Status != constants.OrderStatusPartiallyRefunded || order.RefundedAmount.IsPositive()
+	if snapshot.ProfitEligible && refundRecorded && order.PaidAt != nil && order.Status != constants.OrderStatusCanceled &&
+		order.Status != constants.OrderStatusRefunded && order.Status != constants.OrderStatusPendingPayment && order.TotalAmount.Decimal.GreaterThan(order.RefundedAmount.Decimal) {
+		for _, entry := range row.LedgerEntries {
+			if entry.Status != resellerdomain.LedgerStatusCanceled && !entry.SupplyIncome && entry.Currency == snapshot.Currency &&
+				(entry.Type == resellerdomain.LedgerTypeOrderProfit || entry.Type == resellerdomain.LedgerTypeRefundDeduct) {
+				net = net.Add(entry.Amount.Decimal)
+			}
+		}
+	}
+	status := neutralProfitStatus(snapshot, order, row.LedgerEntries)
+	if order.Status == constants.OrderStatusPartiallyRefunded && !net.IsPositive() {
+		status = resellercontract.ProfitStatusUnavailable
+	}
 	return resellercontract.OrderListItem{
-		OrderNo:      order.OrderNo,
-		Status:       order.Status,
-		Currency:     snapshot.Currency,
-		TotalAmount:  order.TotalAmount,
-		BaseAmount:   snapshot.BaseAmount,
-		ProfitAmount: snapshot.ProfitAmount,
-		ProfitStatus: neutralProfitStatus(snapshot, order, row.LedgerEntries),
-		Domain:       snapshot.Domain,
-		BuyerLabel:   maskBuyerLabel(order, row.BuyerEmail),
-		ItemsCount:   len(row.Items),
-		CreatedAt:    order.CreatedAt,
-		PaidAt:       order.PaidAt,
+		OrderNo:       order.OrderNo,
+		Status:        order.Status,
+		Currency:      snapshot.Currency,
+		TotalAmount:   order.TotalAmount,
+		BaseAmount:    snapshot.BaseAmount,
+		ProfitAmount:  snapshot.ProfitAmount,
+		NetCommission: money.FromDecimal(net),
+		ProfitStatus:  status,
+		Domain:        snapshot.Domain,
+		BuyerLabel:    maskBuyerLabel(order, row.BuyerEmail),
+		ItemsCount:    len(row.Items),
+		CreatedAt:     order.CreatedAt,
+		PaidAt:        order.PaidAt,
 	}
 }
 
@@ -157,7 +174,7 @@ func neutralProfitStatus(snapshot resellerdomain.OrderSnapshot, order orderdomai
 		return resellercontract.ProfitStatusUnavailable
 	}
 	switch order.Status {
-	case constants.OrderStatusCanceled, constants.OrderStatusRefunded, constants.OrderStatusPartiallyRefunded:
+	case constants.OrderStatusCanceled, constants.OrderStatusRefunded:
 		return resellercontract.ProfitStatusUnavailable
 	}
 	if order.PaidAt == nil || order.Status == constants.OrderStatusPendingPayment {

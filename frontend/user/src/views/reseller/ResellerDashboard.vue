@@ -56,13 +56,8 @@
         </div>
       </Card>
 
-      <!-- 指标卡 -->
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <ResellerMetricCard :label="t('resellerConsole.dashboard.orderTotal')" :value="stats?.total || 0" :icon="ShoppingBag" tone="accent" />
-        <ResellerMetricCard :label="t('resellerConsole.orders.paidOrders')" :value="paidCount" :hint="paidRatioText" :icon="CheckCircle2" tone="success" />
-        <ResellerMetricCard :label="t('personalCenter.reseller.primaryAvailable')" :value="primaryBalanceText" :hint="primaryBalanceHint" :icon="Banknote" tone="info" />
-        <ResellerMetricCard :label="t('resellerConsole.dashboard.domainCount')" :value="profileSnapshot?.domains?.length || 0" :icon="Globe" tone="neutral" />
-      </div>
+      <ResellerSalesMetrics v-if="stats" :stats="stats" />
+      <p v-else role="alert" class="text-sm text-muted-foreground">{{ t('resellerConsole.sales.failed') }}</p>
 
       <!-- 开店清单 -->
       <Card class="p-5">
@@ -109,28 +104,38 @@
         </div>
       </Card>
 
-      <!-- 可视化:订单状态分布 + 多币种余额 -->
+      <!-- 订单统计仅含本店，结算含下级供货 -->
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card class="p-5">
           <h3 class="mb-4 text-sm font-bold text-foreground">{{ t('resellerConsole.dashboard.orderDistribution') }}</h3>
           <ResellerDonut
-            v-if="statusSegments.length"
+            v-if="statusSegments.length" show-count
             :segments="statusSegments"
             :center-value="stats?.total || 0"
             :center-label="t('resellerConsole.dashboard.orderTotal')"
           />
-          <p v-else class="py-6 text-center text-sm text-muted-foreground">{{ t('resellerConsole.orders.empty') }}</p>
+          <p v-else class="py-6 text-center text-sm text-muted-foreground">{{ t(stats ? 'resellerConsole.orders.empty' : 'resellerConsole.sales.failed') }}</p>
         </Card>
 
-        <Card class="p-5">
-          <h3 class="mb-4 text-sm font-bold text-foreground">{{ t('resellerConsole.dashboard.balanceOverview') }}</h3>
-          <ResellerDonut
-            v-if="balanceSegments.length"
-            :segments="balanceSegments"
-            :center-value="balances.length"
-            :center-label="t('personalCenter.reseller.currencyCount')"
-          />
-          <p v-else class="py-6 text-center text-sm text-muted-foreground">{{ t('personalCenter.reseller.balanceEmpty') }}</p>
+        <Card class="min-w-0 p-5">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="text-sm font-bold text-foreground">{{ t('resellerConsole.sales.settlement') }}</h3>
+            <RouterLink to="/reseller/ledger" class="text-xs font-medium text-primary hover:underline">{{ t('resellerConsole.nav.ledger') }} ›</RouterLink>
+          </div>
+          <div v-for="row in settlementRows" :key="row.currency" class="mt-4 space-y-3">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span class="text-xs text-muted-foreground">{{ t('resellerConsole.sales.total') }}</span>
+              <span class="break-all text-lg font-bold tabular-nums">{{ formatResellerConsoleAmount(row.net, row.currency) }}</span>
+            </div>
+            <p v-if="Number(row.supply_net)" class="text-xs text-muted-foreground">{{ t('resellerConsole.sales.supply', { amount: formatResellerConsoleAmount(row.supply_net, row.currency) }) }}</p>
+            <dl class="grid grid-cols-2 gap-3 rounded-xl bg-muted/60 px-4 py-3">
+              <div v-for="(value, label) in row.breakdown" :key="label">
+                <dt class="text-xs text-muted-foreground">{{ label === 'available' ? t('resellerConsole.withdraws.available') : t('personalCenter.reseller.ledgerStatus.' + label) }}</dt>
+                <dd class="mt-1 break-all text-base font-semibold tabular-nums" :class="{ 'text-success': label === 'available' }">{{ formatResellerConsoleAmount(value) }}</dd>
+              </div>
+            </dl>
+          </div>
+          <p v-if="!settlementRows.length" class="py-6 text-center text-sm text-muted-foreground">{{ t(dashboard ? 'personalCenter.reseller.balanceEmpty' : 'resellerConsole.sales.failed') }}</p>
         </Card>
       </div>
 
@@ -172,7 +177,7 @@
                 <TableHead class="px-4">{{ t('resellerConsole.orders.orderNo') }}</TableHead>
                 <TableHead class="px-4">{{ t('resellerConsole.orders.status') }}</TableHead>
                 <TableHead class="px-4 text-right">{{ t('resellerConsole.orders.totalAmount') }}</TableHead>
-                <TableHead class="px-4 text-right">{{ t('resellerConsole.orders.profitAmount') }}</TableHead>
+                <TableHead class="px-4 text-right">{{ t('resellerConsole.sales.commission') }}</TableHead>
                 <TableHead class="px-4">{{ t('resellerConsole.orders.createdAt') }}</TableHead>
               </TableRow>
             </TableHeader>
@@ -181,7 +186,7 @@
                 <TableCell class="px-4 py-3 tabular-nums text-xs text-foreground">{{ row.order_no }}</TableCell>
                 <TableCell class="px-4 py-3"><ResellerStatusBadge :label="statusLabel(row.status)" :tone="statusTone(row.status)" /></TableCell>
                 <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.total_amount, row.currency) }}</TableCell>
-                <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.profit_amount, row.currency) }}</TableCell>
+                <TableCell class="px-4 py-3 text-right tabular-nums text-xs">{{ formatResellerConsoleAmount(row.net_commission, row.currency) }}</TableCell>
                 <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatResellerConsoleDate(row.created_at) }}</TableCell>
               </TableRow>
             </TableBody>
@@ -205,8 +210,8 @@
                   <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.total_amount, row.currency) }}</dd>
                 </div>
                 <div>
-                  <dt class="text-muted-foreground">{{ t('resellerConsole.orders.profitAmount') }}</dt>
-                  <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.profit_amount, row.currency) }}</dd>
+                  <dt class="text-muted-foreground">{{ t('resellerConsole.sales.commission') }}</dt>
+                  <dd class="mt-0.5 tabular-nums text-foreground">{{ formatResellerConsoleAmount(row.net_commission, row.currency) }}</dd>
                 </div>
               </ResellerRecordCard>
             </RouterLink>
@@ -221,7 +226,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Banknote,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -242,7 +246,7 @@ import { resellerAPI } from '../../api'
 import type { ResellerDomainData, ResellerSiteConfigSnapshotData } from '../../api/types'
 import ResellerDataTable from '../../components/reseller-console/ResellerDataTable.vue'
 import ResellerDonut from '../../components/reseller-console/ResellerDonut.vue'
-import ResellerMetricCard from '../../components/reseller-console/ResellerMetricCard.vue'
+import ResellerSalesMetrics from '../../components/reseller-console/ResellerSalesMetrics.vue'
 import ResellerPageState from '../../components/reseller-console/ResellerPageState.vue'
 import ResellerRecordCard from '../../components/reseller-console/ResellerRecordCard.vue'
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
@@ -257,16 +261,14 @@ import {
 import {
   formatResellerConsoleAmount,
   formatResellerConsoleDate,
-  resellerCurrencyColor,
   resellerOrderStatusColor,
   resellerOrderStatusTone,
 } from '../../utils/resellerConsole'
-import { pickPrimaryResellerBalance } from '../../utils/resellerFinance'
 
 const { t, te } = useI18n()
 const { loading: profileLoading, snapshot: profileSnapshot, state: profileState, load: loadProfile } = useResellerProfile()
 const finance = useResellerFinance()
-const { dashboardLoading, dashboard, balances, loadDashboard, loadBalances } = finance
+const { dashboardLoading, dashboard, loadDashboard } = finance
 const { loading: ordersLoading, rows: recentOrders, stats, load: loadOrders, loadStats } = useResellerOrders()
 const setupLoading = ref(false)
 const siteSnapshot = ref<ResellerSiteConfigSnapshotData | null>(null)
@@ -296,38 +298,34 @@ const benefits = computed(() => [
   t('resellerConsole.dashboard.benefit3'),
 ])
 
-const paidCount = computed(() => stats.value?.by_status?.paid || 0)
-const paidRatioText = computed(() => {
-  const total = stats.value?.total || 0
-  if (total <= 0) return ''
-  return `${((paidCount.value / total) * 100).toFixed(0)}%`
+const settlementRows = computed(() => {
+  const balances = dashboard.value?.balances || []
+  const summaries = dashboard.value?.commissions || []
+  const currencies = new Set([...balances, ...summaries].map(row => row.currency))
+  return Array.from(currencies).sort().map(currency => {
+    const balance = balances.find(row => row.currency === currency)
+    const summary = summaries.find(row => row.currency === currency)
+    return {
+      currency,
+      net: summary?.net || '0',
+      supply_net: summary?.supply_net,
+      breakdown: {
+        available: balance?.available_amount || '0',
+        pendingConfirm: summary?.pending || '0',
+        locked: balance?.locked_amount || '0',
+        withdrawn: summary?.withdrawn || '0',
+      },
+    }
+  })
 })
-
-const balanceList = computed(() => (balances.value.length ? balances.value : dashboard.value?.balances || []))
-const primaryBalance = computed(() => pickPrimaryResellerBalance(balanceList.value))
-const primaryBalanceText = computed(() =>
-  primaryBalance.value
-    ? formatResellerConsoleAmount(primaryBalance.value.available_amount, primaryBalance.value.currency)
-    : '-',
-)
-const primaryBalanceHint = computed(() =>
-  balanceList.value.length > 1
-    ? t('personalCenter.reseller.moreCurrencies', { count: balanceList.value.length - 1 })
-    : '',
-)
 
 const statusSegments = computed(() => {
   const byStatus = stats.value?.by_status || {}
   return Object.entries(byStatus)
-    .filter(([, count]) => count > 0)
+    .filter(([status, count]) => status !== 'canceled' && count > 0)
+    .sort((a, b) => b[1] - a[1])
     .map(([status, count]) => ({ value: count, color: resellerOrderStatusColor(status), label: statusLabel(status) }))
 })
-
-const balanceSegments = computed(() =>
-  balances.value
-    .map((b, i) => ({ value: Number(b.available_amount) || 0, color: resellerCurrencyColor(i), label: b.currency }))
-    .filter((s) => s.value > 0),
-)
 
 const siteBrandConfigured = computed(() => {
   const cfg = siteSnapshot.value?.config
@@ -413,7 +411,7 @@ const loadSetupState = async () => {
 const initialize = async () => {
   await loadProfile()
   if (profileState.value.profileStatus !== 'active') return
-  await Promise.all([loadDashboard(), loadBalances(), loadStats(), loadOrders({ page: 1, page_size: 5 }), loadSetupState()])
+  await Promise.all([loadDashboard(), loadStats(), loadOrders({ page: 1, page_size: 5 }), loadSetupState()])
   setupCollapsed.value = allSetupDone.value
 }
 

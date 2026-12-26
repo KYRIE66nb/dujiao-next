@@ -12,6 +12,8 @@ import (
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
+	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/shared/money"
 	"gorm.io/gorm"
 )
 
@@ -129,39 +131,50 @@ func (r *Store) ListOrderSnapshotsByReseller(filter resellercontract.OrderSnapsh
 
 // StatsOrderSnapshotsByReseller 汇总分销商订单快照统计。
 func (r *Store) StatsOrderSnapshotsByReseller(filter resellercontract.OrderSnapshotListFilter) (resellercontract.OrderStatsRow, error) {
-	result := resellercontract.OrderStatsRow{ByStatus: map[string]int64{}, ByCurrency: map[string]int64{}}
+	result := resellercontract.OrderStatsRow{ByStatus: map[string]int64{}, ByCurrency: map[string]int64{}, Amounts: map[string]resellercontract.SalesAmounts{}}
 	if filter.ResellerID == 0 {
 		return result, nil
 	}
-	query := applyResellerOrderSnapshotFilter(r.db.Model(&resellerdomain.OrderSnapshot{}), filter)
-	type statusRow struct {
-		Status string
-		Count  int64
+	// 先按订单汇总本店流水，避免分次退款、提现拆分或上级供货收益放大订单数及销售额。
+	commissions := r.db.Model(&resellerdomain.LedgerEntry{}).
+		Select("order_id, currency, ROUND(SUM(amount), 2) AS net").
+		Where("reseller_id = ? AND deleted_at IS NULL AND status <> ? AND supply_income = ?", filter.ResellerID, resellerdomain.LedgerStatusCanceled, false).
+		Where("type IN ?", []string{resellerdomain.LedgerTypeOrderProfit, resellerdomain.LedgerTypeRefundDeduct}).
+		Group("order_id, currency")
+	var rows []struct {
+		Currency, Status                    string
+		Count, PaidOrders, CommissionOrders int64
+		NetSales, Refunds, NetCommission    money.Amount
 	}
-	var statuses []statusRow
-	if err := query.Session(&gorm.Session{}).
-		Select("orders.status AS status, COUNT(1) AS count").
-		Group("orders.status").
-		Scan(&statuses).Error; err != nil {
+	// 取消单仍可在明细里查到，但不参与统计。已全退的订单保留在分布图，成交和佣金归零。
+	paid := "orders.paid_at IS NOT NULL AND orders.status IN ? AND orders.total_amount > orders.refunded_amount"
+	statuses := resellerOperationsPaidStatuses()
+	err := applyResellerOrderSnapshotFilter(r.db.Model(&resellerdomain.OrderSnapshot{}), filter).
+		Where("orders.status <> ?", constants.OrderStatusCanceled).
+		Joins(`LEFT JOIN (?) AS ledger ON ledger.order_id = orders.id AND ledger.currency = reseller_order_snapshots.currency
+			AND reseller_order_snapshots.profit_eligible AND (orders.status <> ? OR orders.refunded_amount > 0)`, commissions, constants.OrderStatusPartiallyRefunded).
+		Select(`orders.status AS status, reseller_order_snapshots.currency AS currency, COUNT(*) AS count,
+			SUM(CASE WHEN `+paid+` THEN 1 ELSE 0 END) AS paid_orders,
+			SUM(CASE WHEN `+paid+` THEN orders.total_amount - orders.refunded_amount ELSE 0 END) AS net_sales,
+			SUM(CASE WHEN orders.paid_at IS NOT NULL THEN orders.refunded_amount ELSE 0 END) AS refunds,
+			SUM(CASE WHEN `+paid+` THEN COALESCE(ledger.net, 0) ELSE 0 END) AS net_commission,
+			SUM(CASE WHEN `+paid+` AND ledger.net > 0 THEN 1 ELSE 0 END) AS commission_orders`, statuses, statuses, statuses, statuses).
+		Group("orders.status, reseller_order_snapshots.currency").
+		Scan(&rows).Error
+	if err != nil {
 		return result, err
 	}
-	for _, row := range statuses {
-		result.ByStatus[row.Status] = row.Count
+	for _, row := range rows {
 		result.Total += row.Count
-	}
-	type currencyRow struct {
-		Currency string
-		Count    int64
-	}
-	var currencies []currencyRow
-	if err := query.Session(&gorm.Session{}).
-		Select("reseller_order_snapshots.currency AS currency, COUNT(1) AS count").
-		Group("reseller_order_snapshots.currency").
-		Scan(&currencies).Error; err != nil {
-		return result, err
-	}
-	for _, row := range currencies {
-		result.ByCurrency[row.Currency] = row.Count
+		result.PaidOrders += row.PaidOrders
+		result.ByStatus[row.Status] += row.Count
+		result.ByCurrency[row.Currency] += row.Count
+		a := result.Amounts[row.Currency]
+		a.NetSales = money.FromDecimal(a.NetSales.Decimal.Add(row.NetSales.Decimal))
+		a.Refunds = money.FromDecimal(a.Refunds.Decimal.Add(row.Refunds.Decimal))
+		a.NetCommission = money.FromDecimal(a.NetCommission.Decimal.Add(row.NetCommission.Decimal))
+		a.CommissionOrders += row.CommissionOrders
+		result.Amounts[row.Currency] = a
 	}
 	return result, nil
 }

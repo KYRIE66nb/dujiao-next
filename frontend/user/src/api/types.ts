@@ -422,6 +422,7 @@ export interface ResellerWithdrawData {
 }
 
 export interface ResellerDashboardData {
+    commissions?: { currency: string; pending: string; withdrawn: string; net: string; supply_net: string }[]
     opened: boolean
     profile?: ResellerProfileSummaryData
     balances?: ResellerBalanceData[]
@@ -443,6 +444,7 @@ export interface ResellerOrderListParams {
 export type ResellerOrderStatsParams = ResellerOrderListParams
 
 export interface ResellerOrderData {
+    net_commission: string
     order_no: string
     status: string
     currency: string
@@ -476,6 +478,8 @@ export interface ResellerOrderDetailData extends ResellerOrderData {
 
 export interface ResellerOrderStatsData {
     total: number
+    paid_orders: number
+    amounts: Record<string, { net_sales: string; refunds: string; net_commission: string; commission_orders: number }>
     by_status: Record<string, number>
     by_currency: Record<string, number>
 }

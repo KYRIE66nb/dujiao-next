@@ -11,8 +11,12 @@
     </Alert>
 
     <Card class="p-4 sm:p-5">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold">{{ t('personalCenter.reseller.withdrawTitle') }}</h2>
+        <Button variant="outline" size="sm" :disabled="busy" @click="refreshRules">{{ t('resellerConsole.policy.refresh') }}</Button>
+      </div>
       <div v-if="policy" class="mb-4 space-y-1 text-sm text-muted-foreground">
-        <p>{{ t('resellerConsole.policy.conditions', { minimum: policy.minimum, limit: policy.daily_limit || t('resellerConsole.policy.unlimited') }) }}</p>
+        <p>{{ t('resellerConsole.policy.conditions', { minimum: formatResellerConsoleAmount(policy.minimum, form.currency), limit: policy.daily_limit || t('resellerConsole.policy.unlimited') }) }}</p>
         <p>{{ t('resellerConsole.policy.' + policy.fee_mode, { fee: policy.fee }) }}</p>
         <p v-if="policy.notice" class="whitespace-pre-wrap break-words">{{ policy.notice }}</p>
       </div>
@@ -25,6 +29,9 @@
         <span class="tabular-nums text-sm font-bold text-foreground">{{ formatResellerConsoleAmount(selectedAvailable, form.currency) }}</span>
       </div>
 
+      <p v-if="gap > 0" class="mb-4 text-sm font-medium text-amber-700 dark:text-amber-400" role="status">
+        {{ t('resellerConsole.policy.gap', { amount: formatResellerConsoleAmount(centsToAmount(gap), form.currency) }) }}
+      </p>
       <form class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5" @submit.prevent="onSubmit">
         <div class="flex flex-col gap-1">
           <Input
@@ -32,11 +39,11 @@
             inputmode="decimal"
             :class="amountError ? 'border-destructive ring-1 ring-destructive' : ''"
             :placeholder="t('personalCenter.reseller.withdrawAmountPlaceholder')"
-            :disabled="!withdrawEnabled || submittingWithdraw"
+            :disabled="!withdrawEnabled || busy"
           />
-          <span v-if="amountError" class="text-xs text-destructive">{{ t('resellerConsole.withdraws.exceedAvailable') }}</span>
+          <span v-if="amountError" class="text-xs text-destructive">{{ amountError }}</span>
         </div>
-        <Select v-if="balanceCurrencies.length > 0" v-model="form.currency" :disabled="!withdrawEnabled || submittingWithdraw">
+        <Select v-if="balanceCurrencies.length > 0" v-model="form.currency" :disabled="!withdrawEnabled || busy">
           <SelectTrigger>
             <SelectValue :placeholder="t('personalCenter.reseller.withdrawCurrencyPlaceholder')" />
           </SelectTrigger>
@@ -45,18 +52,17 @@
           </SelectContent>
         </Select>
         <Input v-else model-value="" readonly disabled :placeholder="t('resellerConsole.withdraws.noCurrency')" />
-        <Select v-if="policy?.channels.length" v-model="form.channel" :disabled="!withdrawEnabled || submittingWithdraw">
+        <Select v-if="policy?.channels.length" v-model="form.channel" :disabled="!withdrawEnabled || busy">
           <SelectTrigger><SelectValue :placeholder="t('personalCenter.reseller.withdrawChannelLabel')" /></SelectTrigger>
           <SelectContent><SelectItem v-for="ch in policy.channels" :key="ch" :value="ch">{{ ch }}</SelectItem></SelectContent>
         </Select>
-        <Input v-else v-model.trim="form.channel" :placeholder="t('personalCenter.reseller.withdrawChannelPlaceholder')" :disabled="!withdrawEnabled || submittingWithdraw" />
-        <Input v-model.trim="form.account" :placeholder="t('personalCenter.reseller.withdrawAccountPlaceholder')" :disabled="!withdrawEnabled || submittingWithdraw" />
-        <Button type="submit" :disabled="submittingWithdraw || !withdrawEnabled || amountError || !form.channel || !form.account || !form.amount || balanceCurrencies.length === 0">
+        <Input v-else v-model.trim="form.channel" :placeholder="t('personalCenter.reseller.withdrawChannelPlaceholder')" :disabled="!withdrawEnabled || busy" />
+        <Input v-model.trim="form.account" :placeholder="t('personalCenter.reseller.withdrawAccountPlaceholder')" :disabled="!withdrawEnabled || busy" />
+        <Button type="submit" :disabled="busy || !canSubmit">
           {{ submittingWithdraw ? t('personalCenter.reseller.withdrawing') : t('personalCenter.reseller.withdrawSubmit') }}
         </Button>
       </form>
-      <p v-if="policy && form.amount && Number(form.amount) < Number(policy.minimum)" class="mt-2 text-xs text-destructive">{{ t('resellerConsole.policy.minimum') }} {{ policy.minimum }}</p>
-      <p v-if="payout" class="mt-2 text-sm">{{ payout.text }}</p>
+      <p v-if="payout && !amountError" class="mt-2 text-sm">{{ payout.text }}</p>
     </Card>
 
     <ResellerPageState v-if="withdrawsLoading" loading :title="t('resellerConsole.common.loading')" />
@@ -133,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Upload } from 'lucide-vue-next'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -186,40 +192,82 @@ const selectedAvailable = computed<number | null>(() => {
   return match ? Number(match.available_amount) || 0 : null
 })
 
+const checking = ref(false)
+const busy = computed(() => checking.value || submittingWithdraw.value)
+const minimum = computed(() => amountToCents(policy.value?.minimum) ?? 0)
+const gap = computed(() => selectedAvailable.value === null ? 0 : Math.max(0, minimum.value - (amountToCents(selectedAvailable.value) ?? 0)))
 const amountError = computed(() => {
-  const amount = Number(form.amount)
-  if (!form.amount || Number.isNaN(amount)) return false
-  if (selectedAvailable.value === null) return false
-  return amount > selectedAvailable.value
+  if (!form.amount) return ''
+  const cents = amountToCents(form.amount)
+  if (!cents || cents < 0 || !/^\d+(?:\.\d{1,2})?$/.test(form.amount)) return t('resellerConsole.policy.invalid')
+  if (selectedAvailable.value === null || cents > (amountToCents(selectedAvailable.value) ?? 0)) return t('resellerConsole.withdraws.exceedAvailable')
+  if (gap.value === 0 && cents < minimum.value) return t('resellerConsole.policy.minimum') + ' ' + policy.value?.minimum
+  return ''
 })
+const canSubmit = computed(() => withdrawEnabled.value && !gap.value && !amountError.value && !payout.value?.invalid &&
+  !!form.amount && !!form.channel && !!form.account && selectedAvailable.value !== null)
 
 watch(balanceCurrencies, (values) => {
   if (!form.currency && values[0]) form.currency = values[0]
 })
 
-const onSubmit = async () => {
-  if (amountError.value || !withdrawEnabled.value || !policy.value) return
-  if (Number(form.amount) < Number(policy.value.minimum) || payout.value?.invalid) {
-    alert.value = { level: 'error', message: t('resellerConsole.policy.invalid') }
-    return
+const loadPolicy = async () => {
+  const previous = policy.value
+  try {
+    const { data } = await resellerAPI.withdrawalPolicy()
+    const next: NonNullable<typeof policy.value> = data.data
+    policy.value = next
+    if (next.channels.length && !next.channels.includes(form.channel)) {
+      form.channel = next.channels.length === 1 ? next.channels[0]! : ''
+      form.account = ''
+    }
+    if (previous && JSON.stringify(previous) !== JSON.stringify(next)) {
+      alert.value = { level: 'error', message: t('resellerConsole.policy.changed') }
+      return false
+    }
+    return true
+  } catch {
+    policy.value = null
+    alert.value = { level: 'error', message: t('resellerConsole.policy.failed') }
+    return false
   }
-  const ok = await confirm({
-    title: t('resellerConsole.withdraws.confirmTitle'),
-    message: [t('resellerConsole.withdraws.confirmMessage', { amount: form.amount, currency: form.currency }), payout.value?.text].filter(Boolean).join(' '),
-    variant: 'default',
-  })
-  if (!ok) return
+}
+
+const refreshRules = async () => {
+  if (busy.value) return
+  checking.value = true
   alert.value = null
   try {
+    await Promise.all([loadPolicy(), loadDashboard(), loadBalances()])
+  } finally {
+    checking.value = false
+  }
+}
+
+const onSubmit = async () => {
+  if (busy.value || !canSubmit.value) return
+  checking.value = true
+  try {
+    if (!await loadPolicy() || !canSubmit.value) return
+    const ok = await confirm({
+      title: t('resellerConsole.withdraws.confirmTitle'),
+      message: [t('resellerConsole.withdraws.confirmMessage', { amount: form.amount, currency: form.currency }), payout.value?.text].filter(Boolean).join(' '),
+      variant: 'default',
+    })
+    if (!ok || !await loadPolicy() || !canSubmit.value) return
+    alert.value = null
     await applyWithdraw({ ...form })
     form.amount = ''
-    form.channel = ''
+    form.channel = policy.value?.channels.length === 1 ? policy.value.channels[0]! : ''
     form.account = ''
-    alert.value = { level: 'success', message: t('personalCenter.common.saveSuccess') }
+    alert.value = { level: 'success', message: t('personalCenter.reseller.withdrawSuccess') }
   } catch (err) {
     // 透传后端细分错误（余额不足/币种不可用/账户冻结等），失败兜底通用文案。
     const message = err instanceof Error && err.message ? err.message : t('personalCenter.common.saveFailed')
     alert.value = { level: 'error', message }
+    await loadPolicy()
+  } finally {
+    checking.value = false
   }
 }
 
@@ -237,9 +285,9 @@ const withdrawTone = (status?: string): ResellerBadgeTone => {
 }
 
 onMounted(() => {
-  void resellerAPI.withdrawalPolicy().then(res => { policy.value = res.data.data }).catch(() => {
-    alert.value = { level: 'error', message: t('resellerConsole.policy.failed') }
-  })
-  void Promise.all([loadDashboard(), loadBalances(), loadWithdraws({ page: 1 })])
+  void refreshRules()
+  void loadWithdraws({ page: 1 })
+  window.addEventListener('focus', refreshRules)
 })
+onUnmounted(() => window.removeEventListener('focus', refreshRules))
 </script>

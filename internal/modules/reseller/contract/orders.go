@@ -31,18 +31,19 @@ type OrderListInput struct {
 
 // OrderListItem 分销商视角订单列表项。
 type OrderListItem struct {
-	OrderNo      string
-	Status       string
-	Currency     string
-	TotalAmount  money.Amount
-	BaseAmount   money.Amount
-	ProfitAmount money.Amount
-	ProfitStatus string
-	Domain       string
-	BuyerLabel   string
-	ItemsCount   int
-	CreatedAt    time.Time
-	PaidAt       *time.Time
+	OrderNo       string
+	Status        string
+	Currency      string
+	TotalAmount   money.Amount
+	BaseAmount    money.Amount
+	ProfitAmount  money.Amount
+	NetCommission money.Amount
+	ProfitStatus  string
+	Domain        string
+	BuyerLabel    string
+	ItemsCount    int
+	CreatedAt     time.Time
+	PaidAt        *time.Time
 }
 
 // OrderItemDetail 分销商视角订单明细行。
@@ -68,8 +69,17 @@ type OrderDetail struct {
 // OrderStats 分销商视角订单统计。
 type OrderStats struct {
 	Total      int64
+	PaidOrders int64
+	Amounts    map[string]SalesAmounts
 	ByStatus   map[string]int64
 	ByCurrency map[string]int64
+}
+
+type SalesAmounts struct {
+	NetSales         money.Amount `json:"net_sales"`
+	Refunds          money.Amount `json:"refunds"`
+	NetCommission    money.Amount `json:"net_commission"`
+	CommissionOrders int64        `json:"commission_orders"`
 }
 
 // OrderSnapshotListFilter 分销订单快照持久化过滤条件。
@@ -97,11 +107,7 @@ type OrderSnapshotRow struct {
 }
 
 // OrderStatsRow 分销商视角销售订单统计聚合行。
-type OrderStatsRow struct {
-	Total      int64
-	ByStatus   map[string]int64
-	ByCurrency map[string]int64
-}
+type OrderStatsRow OrderStats
 
 // OrderQueryStore 是分销销售订单只读查询用例所需的最小持久化端口。
 type OrderQueryStore interface {

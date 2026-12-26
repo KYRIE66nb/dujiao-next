@@ -96,6 +96,10 @@ func respondUserProductSettingError(c *gin.Context, err error, fallbackKey strin
 }
 
 var userFinanceErrorRules = []mappedError{
+	{target: resellermodule.ErrWithdrawMinimum, code: response.CodeBadRequest, key: "error.reseller_withdraw_minimum"},
+	{target: resellermodule.ErrWithdrawChannel, code: response.CodeBadRequest, key: "error.reseller_withdraw_channel"},
+	{target: resellermodule.ErrWithdrawLimit, code: response.CodeBadRequest, key: "error.reseller_withdraw_limit"},
+	{target: resellermodule.ErrWithdrawFeeTooHigh, code: response.CodeBadRequest, key: "error.reseller_withdraw_fee_high"},
 	{target: resellermodule.ErrWithdrawPolicy, code: response.CodeBadRequest, key: "error.reseller_withdraw_policy"},
 	{target: resellermodule.ErrNotOpened, code: response.CodeBadRequest, key: "error.bad_request"},
 	{target: resellermodule.ErrProfileInactive, code: response.CodeBadRequest, key: "error.reseller_profile_inactive"},

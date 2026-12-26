@@ -71,11 +71,20 @@ type AdminWithdrawListFilter struct {
 
 // UserFinanceDashboard 用户侧分销财务看板。
 type UserFinanceDashboard struct {
+	Commissions            []CommissionSummary
 	Opened                 bool
 	Profile                *resellerdomain.Profile
 	Balances               []resellerdomain.BalanceAccount
 	WithdrawEnabled        bool
 	WithdrawDisabledReason string
+}
+
+type CommissionSummary struct {
+	Currency  string       `json:"currency"`
+	Pending   money.Amount `json:"pending"`
+	Withdrawn money.Amount `json:"withdrawn"`
+	SupplyNet money.Amount `json:"supply_net"`
+	Net       money.Amount `json:"net"`
 }
 
 // UserLedgerListFilter 用户侧账务流水列表过滤条件。
@@ -152,6 +161,7 @@ type WithdrawListFilter struct {
 
 // AccountingQueryStore 是分销财务只读查询用例所需的最小持久化端口。
 type AccountingQueryStore interface {
+	CommissionSummary(resellerID uint) ([]CommissionSummary, error)
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	ListBalanceAccounts(filter BalanceAccountListFilter) ([]resellerdomain.BalanceAccount, int64, error)
 	ListLedgerEntries(filter LedgerListFilter) ([]resellerdomain.LedgerEntry, int64, error)

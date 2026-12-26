@@ -1,5 +1,5 @@
 <template>
-  <div class="flex items-center gap-4">
+  <div class="flex flex-col items-center gap-4 sm:flex-row">
     <div class="relative shrink-0" :style="{ width: `${size}px`, height: `${size}px` }">
       <div class="absolute inset-0 rounded-full" :style="ringStyle"></div>
       <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -7,13 +7,16 @@
         <span v-if="centerLabel" class="text-[10px] text-muted-foreground">{{ centerLabel }}</span>
       </div>
     </div>
-    <ul v-if="showLegend" class="min-w-0 flex-1 space-y-1.5">
+    <ul v-if="showLegend" class="w-full min-w-0 flex-1 space-y-1.5">
       <li v-for="(seg, i) in normalizedSegments" :key="i" class="flex items-center justify-between gap-2 text-xs">
         <span class="flex min-w-0 items-center gap-2">
           <span class="h-2.5 w-2.5 shrink-0 rounded-sm" :style="{ background: seg.color }"></span>
           <span class="truncate text-muted-foreground">{{ seg.label }}</span>
         </span>
-        <span class="shrink-0 tabular-nums text-foreground">{{ seg.percentText }}</span>
+        <span class="flex shrink-0 items-center gap-2 tabular-nums text-foreground">
+          <strong v-if="showCount">{{ seg.value }}</strong>
+          <span :class="showCount ? 'w-14 text-right text-muted-foreground' : ''">{{ seg.percentText }}</span>
+        </span>
       </li>
     </ul>
   </div>
@@ -30,6 +33,7 @@ const props = withDefaults(
     centerValue?: string | number
     centerLabel?: string
     showLegend?: boolean
+    showCount?: boolean
   }>(),
   { size: 120, thickness: 16, showLegend: true },
 )
@@ -39,7 +43,7 @@ const total = computed(() => props.segments.reduce((sum, s) => sum + (s.value > 
 const normalizedSegments = computed(() =>
   props.segments.map((s) => {
     const pct = total.value > 0 ? (Math.max(s.value, 0) / total.value) * 100 : 0
-    return { ...s, pct, percentText: `${pct.toFixed(0)}%` }
+    return { ...s, pct, percentText: `${Number(pct.toFixed(props.showCount ? 2 : 0))}%` }
   }),
 )
 

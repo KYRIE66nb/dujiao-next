@@ -1366,7 +1366,25 @@
       "net": "净收益",
       "supply": "下级供货"
     },
+    "sales": {
+      "excludes": "不含已取消订单",
+      "paid": "成交订单",
+      "paidHint": "已付且未全退",
+      "net_sales": "净销售额",
+      "net_commission": "本店净佣金",
+      "refunded": "已扣退款 {amount}",
+      "earned": "产生佣金 {count} 单",
+      "settlement": "佣金结算",
+      "total": "累计净佣金",
+      "supply": "含下级供货收益 {amount}",
+      "commission": "净佣金",
+      "original": "下单时价差",
+      "failed": "统计暂时不可用，请刷新重试。"
+    },
     "policy": {
+      "gap": "距最低提现金额还差 {amount}",
+      "changed": "提现规则已更新，请核对后重新提交。",
+      "refresh": "刷新规则",
       "conditions": "最低提现 {minimum} · 每日限次：{limit}",
       "unlimited": "不限",
       "manual": "手续费由主站审核时填写。",
@@ -1604,6 +1622,8 @@
       "currencyKinds": "币种数量",
       "statusAll": "全部状态",
       "statusMap": {
+        "fulfilling": "处理中",
+        "partially_delivered": "部分交付",
         "pending_payment": "待支付",
         "paid": "已支付",
         "completed": "已完成",
