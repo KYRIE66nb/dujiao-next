@@ -10,6 +10,7 @@ export type ResellerModuleKey =
   | 'finance'
   | 'ledger'
   | 'withdraws'
+  | 'team'
 
 export type ResellerConsoleModuleState = {
   visible: boolean
@@ -33,6 +34,7 @@ const activeModules: ResellerModuleKey[] = [
   'finance',
   'ledger',
   'withdraws',
+  'team',
 ]
 
 const pathModuleMap: Record<string, ResellerModuleKey> = {
@@ -44,6 +46,7 @@ const pathModuleMap: Record<string, ResellerModuleKey> = {
   finance: 'finance',
   ledger: 'ledger',
   withdraws: 'withdraws',
+  team: 'team',
 }
 
 export const getResellerConsoleState = (snapshot?: ResellerManagementSnapshotData | null): ResellerConsoleState => {
@@ -61,6 +64,8 @@ export const getResellerConsoleState = (snapshot?: ResellerManagementSnapshotDat
     }
   }
 
+  modules.team.enabled = modules.team.enabled && snapshot?.profile?.can_recruit === true
+  modules.team.visible = modules.team.enabled
   return {
     opened: snapshot?.opened === true,
     profileStatus,

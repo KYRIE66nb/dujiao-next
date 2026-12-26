@@ -5,8 +5,8 @@ import (
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 
-	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
@@ -30,6 +30,7 @@ type ResellerBalanceResp struct {
 }
 
 type ResellerLedgerResp struct {
+	SupplyIncome      bool       `json:"supply_income"`
 	ID                uint       `json:"id"`
 	OrderID           *uint      `json:"order_id,omitempty"`
 	Type              string     `json:"type"`
@@ -42,6 +43,7 @@ type ResellerLedgerResp struct {
 }
 
 type ResellerWithdrawResp struct {
+	RefundHold   bool       `json:"refund_hold"`
 	ID           uint       `json:"id"`
 	Amount       string     `json:"amount"`
 	FeeAmount    string     `json:"fee_amount"`
@@ -64,6 +66,10 @@ type ResellerDashboardResp struct {
 }
 
 type ResellerManagementProfileResp struct {
+	ParentResellerID     uint       `json:"parent_reseller_id"`
+	CanRecruit           bool       `json:"can_recruit"`
+	InviteCode           *string    `json:"invite_code,omitempty"`
+	SupplyPaused         bool       `json:"supply_paused"`
 	ID                   uint       `json:"id"`
 	Status               string     `json:"status"`
 	ApplyReason          string     `json:"apply_reason,omitempty"`
@@ -198,6 +204,7 @@ type ResellerProductSettingDetailResp struct {
 }
 
 type ResellerProductSettingDTOInput struct {
+	Profile          *resellerdomain.Profile
 	ResellerID       uint
 	Product          productdomain.Product
 	Settings         []resellerdomain.ProductSetting
@@ -261,6 +268,7 @@ func NewResellerManagementProfileResp(profile *resellerdomain.Profile) *Reseller
 		return nil
 	}
 	return &ResellerManagementProfileResp{
+		ParentResellerID: profile.ParentResellerID, CanRecruit: profile.CanRecruit, InviteCode: profile.InviteCode, SupplyPaused: profile.SupplyPaused,
 		ID:                   profile.ID,
 		Status:               profile.Status,
 		ApplyReason:          profile.ApplyReason,
@@ -410,7 +418,11 @@ func NewAdminResellerSiteConfigRespList(rows []resellerdomain.SiteConfigListItem
 
 func NewResellerProductSettingDetailResp(input ResellerProductSettingDTOInput) ResellerProductSettingDetailResp {
 	productSetting := findResellerProductSetting(input.Settings, 0)
-	terms := productcontract.PricesForReseller(&input.Product, nil, input.ResellerID)
+	profile := input.Profile
+	if profile == nil {
+		profile = &resellerdomain.Profile{ID: input.ResellerID}
+	}
+	terms, _ := resellercontract.SupplyTerms(profile, &input.Product, nil)
 	resp := ResellerProductSettingDetailResp{
 		Product: ResellerProductSettingProductResp{
 			BasePriceAmount: terms.Supply.StringFixed(2),
@@ -430,7 +442,7 @@ func NewResellerProductSettingDetailResp(input ResellerProductSettingDTOInput) R
 	}
 	for i := range input.Product.SKUs {
 		sku := input.Product.SKUs[i]
-		skuTerms := productcontract.PricesForReseller(&input.Product, &sku, input.ResellerID)
+		skuTerms, _ := resellercontract.SupplyTerms(profile, &input.Product, &sku)
 		minimum := ""
 		if skuTerms.Minimum.IsPositive() {
 			minimum = skuTerms.Minimum.StringFixed(2)
@@ -607,6 +619,7 @@ func NewResellerLedgerResp(row *resellerdomain.LedgerEntry) ResellerLedgerResp {
 		return ResellerLedgerResp{}
 	}
 	return ResellerLedgerResp{
+		SupplyIncome:      row.SupplyIncome,
 		ID:                row.ID,
 		OrderID:           row.OrderID,
 		Type:              row.Type,
@@ -632,9 +645,10 @@ func NewResellerWithdrawResp(row *resellerdomain.WithdrawRequest) ResellerWithdr
 		return ResellerWithdrawResp{}
 	}
 	return ResellerWithdrawResp{
-		ID:        row.ID,
-		Amount:    row.Amount.String(),
-		FeeAmount: row.FeeAmount.String(),
+		RefundHold: row.RefundHold,
+		ID:         row.ID,
+		Amount:     row.Amount.String(),
+		FeeAmount:  row.FeeAmount.String(),
 		// Wrap in money.Amount so the string keeps the fixed two-decimal format
 		// the sibling fields use; a bare decimal drops trailing zeros ("8").
 		ActualAmount: money.FromDecimal(row.Amount.Decimal.Sub(row.FeeAmount.Decimal)).String(),

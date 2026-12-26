@@ -59,6 +59,8 @@ type OperationsOverviewRow struct {
 }
 
 type OperationsPeriodCurrencyRow struct {
+	SupplyNet      decimal.Decimal
+	RetailNet      decimal.Decimal
 	Currency       string
 	OrdersTotal    int64
 	PaidOrders     int64

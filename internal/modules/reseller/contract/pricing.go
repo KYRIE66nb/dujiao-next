@@ -18,24 +18,29 @@ const (
 
 // OrderPricingContext 分销下单定价上下文。
 type OrderPricingContext struct {
-	ResellerID        uint
-	Domain            string
-	Currency          string
-	ResellerUserID    uint
-	BuyerUserID       uint
-	BaseAmount        decimal.Decimal
-	ResellerAmount    decimal.Decimal
-	ProfitAmount      decimal.Decimal
-	EffectiveProfit   decimal.Decimal
-	ProfitEligible    bool
-	ProfitBlockReason string
-	Items             []OrderPricingItem
-	PricingSnapshot   jsonmap.JSON
-	RiskSnapshot      jsonmap.JSON
+	ParentResellerID   uint
+	ParentUserID       uint
+	ParentBaseAmount   decimal.Decimal
+	ParentProfitAmount decimal.Decimal
+	ResellerID         uint
+	Domain             string
+	Currency           string
+	ResellerUserID     uint
+	BuyerUserID        uint
+	BaseAmount         decimal.Decimal
+	ResellerAmount     decimal.Decimal
+	ProfitAmount       decimal.Decimal
+	EffectiveProfit    decimal.Decimal
+	ProfitEligible     bool
+	ProfitBlockReason  string
+	Items              []OrderPricingItem
+	PricingSnapshot    jsonmap.JSON
+	RiskSnapshot       jsonmap.JSON
 }
 
 // OrderPricingItem 分销下单定价明细行。
 type OrderPricingItem struct {
+	ParentProfitAmount  decimal.Decimal
 	ProductID           uint
 	SKUID               uint
 	Quantity            int
@@ -98,6 +103,10 @@ func (ctx *OrderPricingContext) BuildSnapshot(orderID uint, now time.Time) *rese
 	}
 	ctx.PricingSnapshot = ctx.BuildPricingSnapshotJSON()
 	return &resellerdomain.OrderSnapshot{
+		ParentResellerID:    ctx.ParentResellerID,
+		ParentUserID:        ctx.ParentUserID,
+		ParentBaseAmount:    money.FromDecimal(ctx.ParentBaseAmount),
+		ParentProfitAmount:  money.FromDecimal(ctx.ParentProfitAmount),
 		OrderID:             orderID,
 		ResellerID:          ctx.ResellerID,
 		Domain:              ctx.Domain,
@@ -139,6 +148,9 @@ func (ctx *OrderPricingContext) BuildPricingSnapshotJSON() jsonmap.JSON {
 			entry["setting_id"] = *item.SettingID
 		} else {
 			entry["setting_id"] = nil
+		}
+		if ctx.ParentResellerID != 0 {
+			entry["parent_profit_amount"] = MoneyString(item.ParentProfitAmount)
 		}
 		items = append(items, entry)
 	}

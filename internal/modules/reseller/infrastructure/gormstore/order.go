@@ -15,6 +15,22 @@ import (
 	"gorm.io/gorm"
 )
 
+// ListSupplyOrders 只投影上级自己的供货数据，避免暴露下级的客户、零售价与交付内容。
+func (r *Store) ListSupplyOrders(parentID, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error) {
+	rows := []resellercontract.SupplyOrder{}
+	q := r.db.Table("reseller_order_snapshots s").Joins("JOIN orders o ON o.id=s.order_id AND o.deleted_at IS NULL").
+		Where("s.parent_reseller_id=? AND s.reseller_id=? AND s.deleted_at IS NULL AND o.paid_at IS NOT NULL", parentID, childID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := applyPagination(q, page, 20).Select(`o.order_no,o.status,s.currency,s.created_at,s.parent_base_amount AS base,s.base_amount AS supply,
+		CASE WHEN s.profit_eligible THEN s.parent_profit_amount ELSE 0 END AS profit,
+		(SELECT COALESCE(SUM(l.amount),0) FROM reseller_ledger_entries l WHERE l.order_id=s.order_id AND l.reseller_id=s.parent_reseller_id
+		AND l.type IN ('order_profit','refund_deduct') AND l.deleted_at IS NULL) AS net`).Order("s.id DESC").Scan(&rows).Error
+	return rows, total, err
+}
+
 // CreateOrderSnapshot 创建订单分销快照。
 func (r *Store) CreateOrderSnapshot(snapshot *resellerdomain.OrderSnapshot) error {
 	if snapshot == nil || snapshot.OrderID == 0 || snapshot.ResellerID == 0 {

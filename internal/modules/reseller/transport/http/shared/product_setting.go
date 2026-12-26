@@ -57,6 +57,7 @@ func DetailDTOInput(detail *resellerapplication.ProductSettingDetail) dto.Resell
 		return dto.ResellerProductSettingDTOInput{}
 	}
 	input := dto.ResellerProductSettingDTOInput{
+		Profile:          detail.Profile,
 		Product:          detail.Product,
 		Settings:         detail.Settings,
 		EffectiveBySKUID: decimalMapToStringMap(detail.EffectiveBySKUID),
@@ -76,6 +77,7 @@ func ListDTOInput(rows []resellerapplication.ProductSettingListRow) []dto.Resell
 			resellerID = rows[i].Profile.ID
 		}
 		out = append(out, dto.ResellerProductSettingDTOInput{
+			Profile:          rows[i].Profile,
 			ResellerID:       resellerID,
 			Product:          rows[i].Product,
 			Settings:         rows[i].Settings,

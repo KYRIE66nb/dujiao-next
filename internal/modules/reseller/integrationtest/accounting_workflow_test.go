@@ -28,6 +28,7 @@ import (
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
+	"github.com/dujiao-next/internal/testkit/memorysettings"
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -322,6 +323,172 @@ func seedPaidResellerOrderSnapshot(t *testing.T, db *gorm.DB, eligible bool) (or
 	return order, payment, snapshot
 }
 
+func TestChildRefundUsesItsOwnTwoSpreads(t *testing.T) {
+	db := openResellerAccountingServiceTestDB(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	parent := seedResellerAccountingProfile(t, db)
+	order, pay, snap := seedPaidResellerOrderSnapshot(t, db, true)
+	part := orderdomain.Order{ParentID: &order.ID, OrderNo: "split-50", Status: constants.OrderStatusRefunded, Currency: "USD", TotalAmount: money.FromDecimal(decimal.NewFromInt(50)), RefundedAmount: money.FromDecimal(decimal.NewFromInt(50))}
+	must(db.Create(&part).Error)
+	snap.ParentResellerID = parent.ID
+	snap.ParentUserID = parent.UserID
+	snap.ParentBaseAmount = money.FromDecimal(decimal.NewFromInt(80))
+	snap.ParentProfitAmount = money.FromDecimal(decimal.NewFromInt(20))
+	snap.PricingSnapshotJSON["items"] = []any{
+		map[string]any{"child_order_id": part.ID, "reseller_total_amount": "50", "profit_amount": "3", "parent_profit_amount": "12"},
+		map[string]any{"child_order_id": part.ID + 1, "reseller_total_amount": "80", "profit_amount": "27", "parent_profit_amount": "8"},
+	}
+	must(db.Save(&snap).Error)
+	r := resellergormstore.New(db)
+	s := resellerapplication.NewAccountingLedgerService(r, 1)
+	must(db.Transaction(func(tx *gorm.DB) error {
+		if err := s.PostOrderProfit(r.BindTx(tx), &order, &pay); err != nil {
+			return err
+		}
+		return s.HandleRefundDeduct(r.BindTx(tx), &order, &orderdomain.OrderRefundRecord{ID: 1, OrderID: part.ID, Amount: part.TotalAmount}, decimal.Zero)
+	}))
+	for id, want := range map[uint]string{parent.ID: "-12.00", snap.ResellerID: "-3.00"} {
+		n, err := r.SumPayeeRefunds(order.ID, id)
+		must(err)
+		if n.StringFixed(2) != want {
+			t.Fatalf("reseller %d: got %s want %s", id, n, want)
+		}
+	}
+}
+
+func TestTeamRefundSplitsCumulativeCents(t *testing.T) {
+	db := openResellerAccountingServiceTestDB(t)
+	owner := seedResellerAccountingProfile(t, db)
+	order, payment, snapshot := seedPaidResellerOrderSnapshot(t, db, true)
+	snapshot.ParentResellerID, snapshot.ParentUserID = owner.ID, owner.UserID
+	cent := decimal.New(1, -2)
+	snapshot.ParentBaseAmount = money.FromDecimal(cent.Add(cent))
+	snapshot.ParentProfitAmount = money.FromDecimal(cent)
+	snapshot.BaseAmount = money.FromDecimal(decimal.New(3, -2))
+	snapshot.ProfitAmount = money.FromDecimal(cent)
+	snapshot.ResellerAmount = money.FromDecimal(decimal.New(4, -2))
+	if err := db.Save(&snapshot).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := resellergormstore.New(db)
+	svc := resellerapplication.NewAccountingLedgerService(r, 1)
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return svc.PostOrderProfit(r.BindTx(tx), &order, &payment)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"-0.01", "-0.01", "-0.02", "-0.02"} {
+		record := orderdomain.OrderRefundRecord{ID: uint(i + 1), OrderID: order.ID, Amount: money.FromDecimal(cent)}
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return svc.HandleRefundDeduct(r.BindTx(tx), &order, &record, decimal.New(int64(i), -2))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := r.SumLedgerAmountByOrderAndType(order.ID, resellerdomain.LedgerTypeRefundDeduct)
+		if err != nil || sum.StringFixed(2) != want {
+			t.Fatalf("refund %d: got %s (%v), want %s", i+1, sum, err, want)
+		}
+	}
+}
+
+func TestTeamEarningsAndWithdrawalHold(t *testing.T) {
+	db := openResellerAccountingServiceTestDB(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := seedResellerAccountingProfile(t, db)
+	order, payment, snapshot := seedPaidResellerOrderSnapshot(t, db, true)
+	r := resellergormstore.New(db)
+	svc := newResellerAccountingTestHarness(r, 1)
+	dec := decimal.NewFromInt
+	must(db.Model(&snapshot).Updates(map[string]any{"parent_reseller_id": owner.ID, "parent_user_id": owner.UserID, "parent_base_amount": 80, "parent_profit_amount": 20}).Error)
+	must(db.Model(&userdomain.User{}).Where("id IN ?", []uint{owner.UserID, snapshot.ResellerUserID}).Update("email_verified_at", time.Now()).Error)
+	post := func(tx *gorm.DB) error { return svc.ledger.PostOrderProfit(r.BindTx(tx), &order, &payment) }
+	must(db.Transaction(post))
+	must(db.Transaction(post))
+	var entries []resellerdomain.LedgerEntry
+	must(db.Order("id").Find(&entries).Error)
+	if len(entries) != 2 || entries[0].Amount.String() != "20.00" || entries[1].Amount.String() != "30.00" || !entries[0].SupplyIncome {
+		t.Fatalf("wrong recipients: %+v", entries)
+	}
+	parentMail, err := r.GetOrderEmail(entries[0].ID)
+	must(err)
+	childMail, err := r.GetOrderEmail(entries[1].ID)
+	must(err)
+	if parentMail == nil || childMail == nil || parentMail.Email == childMail.Email || parentMail.BaseAmount.String() != "80.00" || parentMail.ResellerAmount.String() != "100.00" || childMail.BaseAmount.String() != "100.00" || childMail.ResellerAmount.String() != "130.00" {
+		t.Fatalf("unsafe email projection: %+v %+v", parentMail, childMail)
+	}
+	must(db.Model(&order).Update("status", "delivered").Error)
+	_, err = svc.ledger.ConfirmDueLedgerEntries(time.Now().Add(48 * time.Hour))
+	must(err)
+	withdraw := resellerapplication.NewAccountingWithdrawService(r, memorysettings.New())
+	policy := resellercontract.WithdrawalPolicy{Minimum: "5", Channels: []string{"test"}, FeeMode: "percent", Fee: "2.5", DailyLimit: 1}
+	must(withdraw.SaveWithdrawalPolicy(policy))
+	input := resellercontract.WithdrawApplyInput{Amount: dec(4), Currency: "USD", Channel: "test", Account: "fixture"}
+	if _, err = withdraw.ApplyUserWithdraw(owner.UserID, input); !errors.Is(err, resellercontract.ErrWithdrawPolicy) {
+		t.Fatal("minimum not enforced")
+	}
+	input.Amount = dec(10)
+	input.Channel = "invalid"
+	if _, err = withdraw.ApplyUserWithdraw(owner.UserID, input); !errors.Is(err, resellercontract.ErrWithdrawPolicy) {
+		t.Fatal("channel not enforced")
+	}
+	input.Channel = "test"
+	req, err := withdraw.ApplyUserWithdraw(owner.UserID, input)
+	must(err)
+	if req.FeeAmount.String() != "0.25" || !req.FeeFixed {
+		t.Fatalf("fee: %+v", req)
+	}
+	if _, err = withdraw.ApplyUserWithdraw(owner.UserID, input); !errors.Is(err, resellercontract.ErrWithdrawPolicy) {
+		t.Fatal("daily limit not enforced")
+	}
+	if _, err = withdraw.ReviewWithdraw(10, req.ID, "pay", "", money.FromDecimal(decimal.Zero)); !errors.Is(err, resellercontract.ErrWithdrawFeeInvalid) {
+		t.Fatal("fee override allowed")
+	}
+	refund := func(id uint, before int64) {
+		record := orderdomain.OrderRefundRecord{ID: id, OrderID: order.ID, Amount: money.FromDecimal(dec(65)), Currency: "USD"}
+		must(db.Transaction(func(tx *gorm.DB) error {
+			return svc.ledger.HandleRefundDeduct(r.BindTx(tx), &order, &record, dec(before))
+		}))
+	}
+	refund(1, 0)
+	refund(1, 0)
+	for id, value := range map[uint]string{owner.ID: "-10.00", snapshot.ResellerID: "-15.00"} {
+		sum, err := r.SumPayeeRefunds(order.ID, id)
+		must(err)
+		if sum.StringFixed(2) != value {
+			t.Fatalf("wrong refund %d: %s", id, sum)
+		}
+	}
+	if _, err = withdraw.ReviewWithdraw(10, req.ID, "pay", "", req.FeeAmount); !errors.Is(err, resellercontract.ErrWithdrawHold) {
+		t.Fatalf("held payout: %v", err)
+	}
+	refund(2, 65)
+	must(db.Model(&order).Update("refunded_amount", 130).Error)
+	_, err = withdraw.ReviewWithdraw(10, req.ID, "reject", "refund", money.FromDecimal(decimal.Zero))
+	must(err)
+	var uncanceled int64
+	must(db.Model(&resellerdomain.LedgerEntry{}).Where("order_id = ? AND status <> ?", order.ID, resellerdomain.LedgerStatusCanceled).Count(&uncanceled).Error)
+	if uncanceled != 0 {
+		t.Fatal("fully refunded order still has active entries after release", uncanceled)
+	}
+	for _, id := range []uint{owner.ID, snapshot.ResellerID} {
+		available, err := r.SumLedgerAmount(id, "USD", []string{"available", "locked", "pending_confirm"})
+		must(err)
+		if !available.IsZero() {
+			t.Fatal("profit left after full refund", available)
+		}
+	}
+}
+
 func TestResellerAccountingPostOrderProfitIdempotent(t *testing.T) {
 	db := openResellerAccountingServiceTestDB(t)
 	order, payment, snapshot := seedPaidResellerOrderSnapshot(t, db, true)
@@ -407,6 +574,12 @@ func TestResellerAccountingConfirmDueLedgerEntries(t *testing.T) {
 		return svc.ledger.PostOrderProfit(svc.store.BindTx(tx), &order, &payment)
 	}); err != nil {
 		t.Fatalf("post order profit failed: %v", err)
+	}
+	if n, err := svc.ledger.ConfirmDueLedgerEntries(time.Now().Add(time.Second)); err != nil || n != 0 {
+		t.Fatalf("undelivered order must remain pending: %d %v", n, err)
+	}
+	if err := db.Model(&order).Update("status", constants.OrderStatusDelivered).Error; err != nil {
+		t.Fatal(err)
 	}
 	affected, err := svc.ledger.ConfirmDueLedgerEntries(time.Now().Add(time.Second))
 	if err != nil {
@@ -863,6 +1036,12 @@ func TestResellerAccountingRefundDeductDefersWhileProfitPending(t *testing.T) {
 	}
 
 	// 到期确认后，利润与扣减同步转为可用，净额 30 - 15 = 15。
+	if err := db.Model(&order).Updates(map[string]any{"status": constants.OrderStatusPartiallyRefunded, "refunded_amount": 65}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&fulfillmentdomain.Fulfillment{OrderID: order.ID, Status: constants.FulfillmentStatusDelivered, Type: "manual"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.ledger.ConfirmDueLedgerEntries(time.Now().Add(8 * 24 * time.Hour)); err != nil {
 		t.Fatalf("confirm due failed: %v", err)
 	}

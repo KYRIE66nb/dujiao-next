@@ -11,7 +11,12 @@
     </Alert>
 
     <Card class="p-4 sm:p-5">
-      <Alert v-if="!withdrawEnabled" class="mb-4 border-warning/40 text-warning">
+      <div v-if="policy" class="mb-4 space-y-1 text-sm text-muted-foreground">
+        <p>{{ t('resellerConsole.policy.conditions', { minimum: policy.minimum, limit: policy.daily_limit || t('resellerConsole.policy.unlimited') }) }}</p>
+        <p>{{ t('resellerConsole.policy.' + policy.fee_mode, { fee: policy.fee }) }}</p>
+        <p v-if="policy.notice" class="whitespace-pre-wrap break-words">{{ policy.notice }}</p>
+      </div>
+      <Alert v-if="policy && !withdrawEnabled" class="mb-4 border-warning/40 text-warning">
         <AlertDescription>{{ withdrawDisabledReasonText }}</AlertDescription>
       </Alert>
 
@@ -40,12 +45,18 @@
           </SelectContent>
         </Select>
         <Input v-else model-value="" readonly disabled :placeholder="t('resellerConsole.withdraws.noCurrency')" />
-        <Input v-model.trim="form.channel" :placeholder="t('personalCenter.reseller.withdrawChannelPlaceholder')" :disabled="!withdrawEnabled || submittingWithdraw" />
+        <Select v-if="policy?.channels.length" v-model="form.channel" :disabled="!withdrawEnabled || submittingWithdraw">
+          <SelectTrigger><SelectValue :placeholder="t('personalCenter.reseller.withdrawChannelLabel')" /></SelectTrigger>
+          <SelectContent><SelectItem v-for="ch in policy.channels" :key="ch" :value="ch">{{ ch }}</SelectItem></SelectContent>
+        </Select>
+        <Input v-else v-model.trim="form.channel" :placeholder="t('personalCenter.reseller.withdrawChannelPlaceholder')" :disabled="!withdrawEnabled || submittingWithdraw" />
         <Input v-model.trim="form.account" :placeholder="t('personalCenter.reseller.withdrawAccountPlaceholder')" :disabled="!withdrawEnabled || submittingWithdraw" />
-        <Button type="submit" :disabled="submittingWithdraw || !withdrawEnabled || amountError || balanceCurrencies.length === 0">
+        <Button type="submit" :disabled="submittingWithdraw || !withdrawEnabled || amountError || !form.channel || !form.account || !form.amount || balanceCurrencies.length === 0">
           {{ submittingWithdraw ? t('personalCenter.reseller.withdrawing') : t('personalCenter.reseller.withdrawSubmit') }}
         </Button>
       </form>
+      <p v-if="policy && form.amount && Number(form.amount) < Number(policy.minimum)" class="mt-2 text-xs text-destructive">{{ t('resellerConsole.policy.minimum') }} {{ policy.minimum }}</p>
+      <p v-if="payout" class="mt-2 text-sm">{{ payout.text }}</p>
     </Card>
 
     <ResellerPageState v-if="withdrawsLoading" loading :title="t('resellerConsole.common.loading')" />
@@ -78,7 +89,7 @@
             </TableCell>
             <TableCell class="px-4 py-3 text-xs text-foreground">{{ item.channel }}</TableCell>
             <TableCell class="px-4 py-3">
-              <ResellerStatusBadge :label="withdrawStatusLabel(item.status)" :tone="withdrawTone(item.status)" />
+              <ResellerStatusBadge :label="item.refund_hold && item.status === 'pending' ? t('resellerConsole.policy.hold') : withdrawStatusLabel(item.status)" :tone="withdrawTone(item.status)" />
               <span
                 v-if="item.status === RESELLER_WITHDRAW_STATUS_REJECTED && item.reject_reason"
                 class="mt-1 block max-w-[16rem] break-all text-xs text-destructive"
@@ -97,7 +108,7 @@
         <ResellerRecordCard v-for="item in withdraws" :key="item.id">
           <template #header>
             <span class="tabular-nums text-sm font-bold text-foreground">{{ formatResellerConsoleAmount(item.amount, item.currency) }}</span>
-            <ResellerStatusBadge :label="withdrawStatusLabel(item.status)" :tone="withdrawTone(item.status)" />
+            <ResellerStatusBadge :label="item.refund_hold && item.status === 'pending' ? t('resellerConsole.policy.hold') : withdrawStatusLabel(item.status)" :tone="withdrawTone(item.status)" />
           </template>
           <div class="col-span-2">
             <dt class="text-muted-foreground">{{ t('personalCenter.reseller.withdrawTable.channel') }}</dt>
@@ -137,6 +148,8 @@ import ResellerRecordCard from '../../components/reseller-console/ResellerRecord
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
 import ResellerStatusBadge, { type ResellerBadgeTone } from '../../components/reseller-console/ResellerStatusBadge.vue'
 import { useResellerFinance } from '../../composables/reseller/useResellerFinance'
+import { resellerAPI } from '../../api'
+import { amountToCents, calculateFeeCents, centsToAmount } from '../../utils/money'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { RESELLER_WITHDRAW_STATUS_PAID, RESELLER_WITHDRAW_STATUS_PENDING, RESELLER_WITHDRAW_STATUS_REJECTED } from '../../constants/reseller'
 import { type PageAlert } from '../../utils/alerts'
@@ -149,9 +162,19 @@ const finance = useResellerFinance()
 const { dashboard, balances, withdraws, withdrawsLoading, submittingWithdraw, loadDashboard, loadBalances, loadWithdraws, applyWithdraw } = finance
 const alert = ref<PageAlert | null>(null)
 const form = reactive({ amount: '', currency: '', channel: '', account: '' })
+const policy = ref<{ channels: string[]; minimum: string; daily_limit: number; fee_mode: string; fee: string; notice: string } | null>(null)
+const payout = computed(() => {
+  const rule = policy.value
+  const cents = amountToCents(form.amount)
+  if (!rule || rule.fee_mode === 'manual' || !cents) return null
+  const fee = amountToCents(rule.fee) ?? 0
+  const cost = rule.fee_mode === 'percent' ? calculateFeeCents(cents, fee) : fee
+  if (cost === null || cost >= cents) return { invalid: true, text: t('resellerConsole.policy.invalid') }
+  return { invalid: false, text: t('resellerConsole.policy.estimate', { fee: centsToAmount(cost), net: centsToAmount(cents - cost), currency: form.currency }) }
+})
 
 const balanceCurrencies = computed(() => Array.from(new Set(balances.value.map((item) => item.currency).filter(Boolean))))
-const withdrawEnabled = computed(() => isResellerWithdrawEnabled(dashboard.value))
+const withdrawEnabled = computed(() => !!policy.value && isResellerWithdrawEnabled(dashboard.value))
 const withdrawDisabledReasonText = computed(() => {
   const key = getResellerWithdrawDisabledReasonKey(dashboard.value?.withdraw_disabled_reason)
   return t(`personalCenter.reseller.withdrawDisabledReason.${key}`)
@@ -175,10 +198,14 @@ watch(balanceCurrencies, (values) => {
 })
 
 const onSubmit = async () => {
-  if (amountError.value) return
+  if (amountError.value || !withdrawEnabled.value || !policy.value) return
+  if (Number(form.amount) < Number(policy.value.minimum) || payout.value?.invalid) {
+    alert.value = { level: 'error', message: t('resellerConsole.policy.invalid') }
+    return
+  }
   const ok = await confirm({
     title: t('resellerConsole.withdraws.confirmTitle'),
-    message: t('resellerConsole.withdraws.confirmMessage', { amount: form.amount, currency: form.currency }),
+    message: [t('resellerConsole.withdraws.confirmMessage', { amount: form.amount, currency: form.currency }), payout.value?.text].filter(Boolean).join(' '),
     variant: 'default',
   })
   if (!ok) return
@@ -210,6 +237,9 @@ const withdrawTone = (status?: string): ResellerBadgeTone => {
 }
 
 onMounted(() => {
+  void resellerAPI.withdrawalPolicy().then(res => { policy.value = res.data.data }).catch(() => {
+    alert.value = { level: 'error', message: t('resellerConsole.policy.failed') }
+  })
   void Promise.all([loadDashboard(), loadBalances(), loadWithdraws({ page: 1 })])
 })
 </script>

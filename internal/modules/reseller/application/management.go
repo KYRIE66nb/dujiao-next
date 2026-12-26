@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"regexp"
 	"strings"
 	"time"
@@ -24,7 +26,8 @@ type ManagementService struct {
 }
 
 type ResellerApplyInput struct {
-	Reason string
+	InviteCode string
+	Reason     string
 }
 
 type ResellerApproveInput struct {
@@ -33,6 +36,7 @@ type ResellerApproveInput struct {
 }
 
 type ResellerProfileUpdateInput struct {
+	CanRecruit           *bool
 	DefaultMarkupPercent decimal.Decimal
 	MaxMarkupPercent     decimal.Decimal
 	SettlementStatus     string
@@ -135,41 +139,175 @@ func (s *ManagementService) ApplyUserReseller(userID uint, input ResellerApplyIn
 	if !s.cfg.Enabled || !s.cfg.SelfApplyEnabled {
 		return nil, resellercontract.ErrApplyDisabled
 	}
-	reason := strings.TrimSpace(input.Reason)
-	existing, err := s.store.GetProfileByUserID(userID)
+	code := strings.ToUpper(strings.TrimSpace(input.InviteCode))
+	var id uint
+	err := s.store.WithinManagementTransaction(func(tx resellercontract.ManagementStore) error {
+		p, err := tx.GetProfileByUserID(userID)
+		if err != nil {
+			return err
+		}
+		if p != nil {
+			p, err = tx.GetProfileForUpdate(p.ID)
+			if err != nil {
+				return err
+			}
+			if p == nil || p.Status == resellerdomain.ProfileStatusDisabled {
+				return resellercontract.ErrProfileInactive
+			}
+			if p.Status != resellerdomain.ProfileStatusRejected {
+				id = p.ID
+				return nil
+			}
+		} else {
+			p = &resellerdomain.Profile{UserID: userID, SettlementStatus: resellerdomain.SettlementStatusNormal}
+		}
+		if code != "" {
+			parent, err := tx.GetProfileByInviteCode(code)
+			if err != nil {
+				return err
+			}
+			if !canInvite(parent) || parent.UserID == userID || parent.ID == p.ID {
+				return resellercontract.ErrTeamInvalid
+			}
+			p.ParentResellerID = parent.ID
+		} else {
+			p.ParentResellerID = 0
+		}
+		p.ApplyReason = strings.TrimSpace(input.Reason)
+		p.Status = resellerdomain.ProfileStatusPendingReview
+		p.RejectReason = ""
+		p.ReviewedAt = nil
+		p.ReviewedBy = nil
+		if p.ID == 0 {
+			err = tx.CreateProfile(p)
+		} else {
+			err = tx.UpdateProfile(p)
+		}
+		id = p.ID
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if existing == nil {
-		profile := &resellerdomain.Profile{
-			UserID:           userID,
-			Status:           resellerdomain.ProfileStatusPendingReview,
-			ApplyReason:      reason,
-			SettlementStatus: resellerdomain.SettlementStatusNormal,
-		}
-		if err := s.store.CreateProfile(profile); err != nil {
-			return nil, err
-		}
-		return s.store.GetProfileByID(profile.ID)
+	return s.store.GetProfileByID(id)
+}
+
+func canInvite(p *resellerdomain.Profile) bool {
+	return p != nil && p.ParentResellerID == 0 && p.CanRecruit && p.Status == resellerdomain.ProfileStatusActive
+}
+
+type TeamMember struct {
+	ID     uint              `json:"id"`
+	Status string            `json:"status"`
+	Paused bool              `json:"paused"`
+	Prices map[string]string `json:"prices"`
+	Domain string            `json:"domain"`
+}
+
+func (s *ManagementService) Team(uid uint, page int) ([]TeamMember, int64, error) {
+	parent, err := s.store.GetProfileByUserID(uid)
+	if err != nil {
+		return nil, 0, err
 	}
-	switch existing.Status {
-	case resellerdomain.ProfileStatusRejected:
-		existing.Status = resellerdomain.ProfileStatusPendingReview
-		existing.ApplyReason = reason
-		existing.RejectReason = ""
-		existing.ReviewedBy = nil
-		existing.ReviewedAt = nil
-		if err := s.store.UpdateProfile(existing); err != nil {
-			return nil, err
-		}
-		return s.store.GetProfileByID(existing.ID)
-	case resellerdomain.ProfileStatusPendingReview, resellerdomain.ProfileStatusActive:
-		return existing, nil
-	case resellerdomain.ProfileStatusDisabled:
-		return nil, resellercontract.ErrProfileInactive
-	default:
-		return nil, resellercontract.ErrProfileStatusInvalid
+	if !canInvite(parent) {
+		return nil, 0, resellercontract.ErrTeamInvalid
 	}
+	rows, total, err := s.store.ListProfiles(resellercontract.ProfileListFilter{ParentResellerID: parent.ID, Page: page, PageSize: 20})
+	if err != nil {
+		return nil, 0, err
+	}
+	result := make([]TeamMember, 0, len(rows))
+	for _, p := range rows {
+		member := TeamMember{ID: p.ID, Status: p.Status, Paused: p.SupplyPaused, Prices: p.SupplyPrices}
+		domains, err := s.store.ListDomainsByResellerID(p.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, d := range domains {
+			if d.Status == resellerdomain.DomainStatusActive && d.VerificationStatus == resellerdomain.DomainVerificationVerified {
+				member.Domain = d.Domain
+				break
+			}
+		}
+		result = append(result, member)
+	}
+	return result, total, nil
+}
+
+func (s *ManagementService) SupplyOrders(uid, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error) {
+	parent, err := s.store.GetProfileByUserID(uid)
+	if err != nil {
+		return nil, 0, err
+	}
+	if parent == nil || parent.ParentResellerID != 0 || parent.Status != resellerdomain.ProfileStatusActive || childID == 0 {
+		return nil, 0, resellercontract.ErrTeamInvalid
+	}
+	return s.store.ListSupplyOrders(parent.ID, childID, page)
+}
+
+type SupplyChange struct {
+	Paused    *bool   `json:"paused"`
+	ProductID uint    `json:"product_id"`
+	SKUID     uint    `json:"sku_id"`
+	Price     *string `json:"price"`
+}
+
+func (s *ManagementService) SetChildSupply(uid, childID uint, in SupplyChange) error {
+	return s.store.WithinManagementTransaction(func(tx resellercontract.ManagementStore) error {
+		child, err := tx.GetProfileForUpdate(childID)
+		if err != nil {
+			return err
+		}
+		if child == nil || child.ParentResellerID == 0 || child.Status != resellerdomain.ProfileStatusActive {
+			return resellercontract.ErrTeamInvalid
+		}
+		parent, err := tx.GetProfileForUpdate(child.ParentResellerID)
+		if err != nil {
+			return err
+		}
+		if !canInvite(parent) || parent.UserID != uid || uid == 0 {
+			return resellercontract.ErrTeamInvalid
+		}
+		if in.Paused != nil && in.Price == nil {
+			child.SupplyPaused = *in.Paused
+		} else if in.Price != nil && in.ProductID != 0 && in.Paused == nil {
+			key := resellercontract.SupplyKey(in.ProductID, in.SKUID)
+			raw := strings.TrimSpace(*in.Price)
+			if raw == "" {
+				delete(child.SupplyPrices, key)
+			} else {
+				if !defaultMarkupFormat.MatchString(raw) {
+					return resellercontract.ErrPriceBelowBase
+				}
+				value, err := decimal.NewFromString(raw)
+				if err != nil || !value.IsPositive() {
+					return resellercontract.ErrPriceBelowBase
+				}
+				row, err := tx.GetProductWithSettings(parent.ID, in.ProductID)
+				if err != nil {
+					return err
+				}
+				if row == nil || !row.Product.IsActive {
+					return productcontract.ErrNotFound
+				}
+				sku := findProductSKU(row.Product.SKUs, in.SKUID)
+				if in.SKUID != 0 && (sku == nil || !sku.IsActive) {
+					return productcontract.ErrProductSKUInvalid
+				}
+				terms := productcontract.PricesForReseller(&row.Product, sku, parent.ID)
+				if value.LessThan(terms.Supply) || value.LessThan(terms.Cost) {
+					return resellercontract.ErrPriceBelowBase
+				}
+				if child.SupplyPrices == nil {
+					child.SupplyPrices = map[string]string{}
+				}
+				child.SupplyPrices[key] = value.StringFixed(2)
+			}
+		} else {
+			return resellercontract.ErrTeamInvalid
+		}
+		return tx.SaveChildSupply(child)
+	})
 }
 
 func (s *ManagementService) ApproveProfile(ctx context.Context, adminID, profileID uint, input ResellerApproveInput) (*ResellerApproveResult, error) {
@@ -181,7 +319,7 @@ func (s *ManagementService) ApproveProfile(ctx context.Context, adminID, profile
 	}
 	var result *ResellerApproveResult
 	err := s.store.WithinManagementTransaction(func(repoTx resellercontract.ManagementStore) error {
-		profile, err := repoTx.GetProfileByID(profileID)
+		profile, err := repoTx.GetProfileForUpdate(profileID)
 		if err != nil {
 			return err
 		}
@@ -192,6 +330,15 @@ func (s *ManagementService) ApproveProfile(ctx context.Context, adminID, profile
 			return resellercontract.ErrProfileStatusInvalid
 		}
 		now := time.Now()
+		if profile.ParentResellerID != 0 {
+			parent, err := repoTx.GetProfileForUpdate(profile.ParentResellerID)
+			if err != nil {
+				return err
+			}
+			if !canInvite(parent) || parent.UserID == profile.UserID {
+				return resellercontract.ErrTeamInvalid
+			}
+		}
 		profile.Status = resellerdomain.ProfileStatusActive
 		profile.RejectReason = ""
 		profile.DefaultMarkupPercent = money.FromDecimal(input.DefaultMarkupPercent)
@@ -229,7 +376,7 @@ func (s *ManagementService) AssignSystemSubdomain(ctx context.Context, adminID, 
 	cacheDomains := make([]string, 0, 3)
 	var updatedID uint
 	err = s.store.WithinManagementTransaction(func(repoTx resellercontract.ManagementStore) error {
-		profile, err := repoTx.GetProfileByID(profileID)
+		profile, err := repoTx.GetProfileForUpdate(profileID)
 		if err != nil {
 			return err
 		}
@@ -344,7 +491,7 @@ func (s *ManagementService) UpdateProfileOperationalConfig(adminID, profileID ui
 	}
 	var updated *resellerdomain.Profile
 	err := s.store.WithinManagementTransaction(func(repoTx resellercontract.ManagementStore) error {
-		profile, err := repoTx.GetProfileByID(profileID)
+		profile, err := repoTx.GetProfileForUpdate(profileID)
 		if err != nil {
 			return err
 		}
@@ -354,6 +501,24 @@ func (s *ManagementService) UpdateProfileOperationalConfig(adminID, profileID ui
 		now := time.Now()
 		profile.DefaultMarkupPercent = money.FromDecimal(input.DefaultMarkupPercent)
 		profile.MaxMarkupPercent = money.FromDecimal(input.MaxMarkupPercent)
+		if input.CanRecruit != nil {
+			if *input.CanRecruit {
+				if profile.ParentResellerID != 0 || profile.Status != resellerdomain.ProfileStatusActive {
+					return resellercontract.ErrTeamInvalid
+				}
+				if profile.InviteCode == nil {
+					var token [12]byte
+					if _, err := rand.Read(token[:]); err != nil {
+						return err
+					}
+					code := strings.ToUpper(hex.EncodeToString(token[:]))
+					profile.InviteCode = &code
+				}
+			} else {
+				profile.InviteCode = nil
+			}
+			profile.CanRecruit = *input.CanRecruit
+		}
 		if settlementStatus != "" {
 			profile.SettlementStatus = settlementStatus
 		}
@@ -472,7 +637,7 @@ func (s *ManagementService) updateProfileReviewStatus(adminID, profileID uint, t
 	}
 	cacheDomains := make([]string, 0, 4)
 	err := s.store.WithinManagementTransaction(func(repoTx resellercontract.ManagementStore) error {
-		profile, err := repoTx.GetProfileByID(profileID)
+		profile, err := repoTx.GetProfileForUpdate(profileID)
 		if err != nil {
 			return err
 		}
@@ -491,6 +656,15 @@ func (s *ManagementService) updateProfileReviewStatus(adminID, profileID uint, t
 		case resellerdomain.ProfileStatusActive:
 			if profile.Status != resellerdomain.ProfileStatusDisabled {
 				return resellercontract.ErrProfileStatusInvalid
+			}
+			if profile.ParentResellerID != 0 {
+				parent, err := repoTx.GetProfileForUpdate(profile.ParentResellerID)
+				if err != nil {
+					return err
+				}
+				if !canInvite(parent) {
+					return resellercontract.ErrTeamInvalid
+				}
 			}
 		default:
 			return resellercontract.ErrProfileStatusInvalid

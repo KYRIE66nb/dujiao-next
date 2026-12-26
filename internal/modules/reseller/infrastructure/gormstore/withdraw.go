@@ -13,6 +13,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+func (r *Store) CountWithdrawalsSince(resellerID uint, since time.Time) (int64, error) {
+	var n int64
+	err := r.db.Model(&resellerdomain.WithdrawRequest{}).Where("reseller_id=? AND created_at>=? AND deleted_at IS NULL", resellerID, since).Count(&n).Error
+	return n, err
+}
+
 // CreateWithdrawRequest 创建分销提现申请。
 func (r *Store) CreateWithdrawRequest(req *resellerdomain.WithdrawRequest) error {
 	if req == nil {

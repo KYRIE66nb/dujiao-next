@@ -1,9 +1,11 @@
 package contract
 
 import (
+	"fmt"
 	"strings"
 
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
+	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 
@@ -74,6 +76,33 @@ func ApplyPricingRule(setting resellerdomain.ProductSetting, source string, base
 // ApplyMarkupPercent 按百分比加价。
 func ApplyMarkupPercent(baseUnit decimal.Decimal, percent decimal.Decimal) decimal.Decimal {
 	return baseUnit.Mul(decimal.NewFromInt(100).Add(percent)).Div(decimal.NewFromInt(100)).Round(2)
+}
+
+func SupplyKey(productID, skuID uint) string { return fmt.Sprintf("%d:%d", productID, skuID) }
+
+// SupplyTerms 在店铺展示、试算和下单时使用同一份上下级价格。二级未获供货时禁止回落到主站价。
+func SupplyTerms(profile *resellerdomain.Profile, product *productdomain.Product, sku *productdomain.ProductSKU) (productcontract.ResellerTerms, decimal.Decimal) {
+	if profile.ParentResellerID == 0 {
+		return productcontract.PricesForReseller(product, sku, profile.ID), decimal.Zero
+	}
+	terms := productcontract.PricesForReseller(product, sku, profile.ParentResellerID)
+	upstream := terms.Supply
+	terms.Supply = decimal.Zero
+	terms.CustomSupply = true
+	if profile.SupplyPaused || !upstream.IsPositive() || upstream.LessThan(terms.Cost) {
+		return terms, upstream
+	}
+	price := profile.SupplyPrices[SupplyKey(product.ID, 0)]
+	if sku != nil {
+		if v, ok := profile.SupplyPrices[SupplyKey(product.ID, sku.ID)]; ok {
+			price = v
+		}
+	}
+	value, err := decimal.NewFromString(price)
+	if err == nil && value.GreaterThanOrEqual(upstream) && value.Equal(value.Round(2)) {
+		terms.Supply = value
+	}
+	return terms, upstream
 }
 
 func Quote(profile *resellerdomain.Profile, productSetting, skuSetting *resellerdomain.ProductSetting, terms productcontract.ResellerTerms) (decimal.Decimal, PricingRule, error) {

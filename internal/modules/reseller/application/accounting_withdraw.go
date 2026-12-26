@@ -1,9 +1,16 @@
 package application
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/dujiao-next/internal/constants"
+	settingscontract "github.com/dujiao-next/internal/modules/settings/contract"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
@@ -17,11 +24,86 @@ import (
 
 // AccountingWithdrawService 分销提现申请与审核用例。
 type AccountingWithdrawService struct {
-	store resellercontract.AccountingWithdrawStore
+	store    resellercontract.AccountingWithdrawStore
+	settings settingscontract.Store
 }
 
-func NewAccountingWithdrawService(store resellercontract.AccountingWithdrawStore) *AccountingWithdrawService {
-	return &AccountingWithdrawService{store: store}
+func NewAccountingWithdrawService(store resellercontract.AccountingWithdrawStore, settings ...settingscontract.Store) *AccountingWithdrawService {
+	s := &AccountingWithdrawService{store: store}
+	if len(settings) > 0 {
+		s.settings = settings[0]
+	}
+	return s
+}
+
+func normalizeWithdrawalPolicy(p *resellercontract.WithdrawalPolicy) error {
+	if p.DailyLimit < 0 || p.DailyLimit > 100 || len(p.Channels) > 30 || utf8.RuneCountInString(p.Notice) > 500 {
+		return resellercontract.ErrWithdrawPolicy
+	}
+	p.Notice = strings.TrimSpace(p.Notice)
+	channels := []string{}
+	for _, ch := range p.Channels {
+		ch = strings.TrimSpace(ch)
+		if ch == "" || utf8.RuneCountInString(ch) > 64 || strings.ContainsAny(ch, "\r\n") {
+			return resellercontract.ErrWithdrawPolicy
+		}
+		if !slices.Contains(channels, ch) {
+			channels = append(channels, ch)
+		}
+	}
+	p.Channels = channels
+	if !defaultMarkupFormat.MatchString(p.Minimum) || !defaultMarkupFormat.MatchString(p.Fee) {
+		return resellercontract.ErrWithdrawPolicy
+	}
+	min, _ := decimal.NewFromString(p.Minimum)
+	fee, _ := decimal.NewFromString(p.Fee)
+	switch p.FeeMode {
+	case "manual":
+		fee = decimal.Zero
+	case "fixed":
+		if min.IsPositive() && fee.GreaterThanOrEqual(min) {
+			return resellercontract.ErrWithdrawPolicy
+		}
+	case "percent":
+		if fee.GreaterThanOrEqual(decimal.NewFromInt(100)) {
+			return resellercontract.ErrWithdrawPolicy
+		}
+	default:
+		return resellercontract.ErrWithdrawPolicy
+	}
+	p.Minimum = min.StringFixed(2)
+	p.Fee = fee.StringFixed(2)
+	return nil
+}
+
+func (s *AccountingWithdrawService) WithdrawalPolicy() (resellercontract.WithdrawalPolicy, error) {
+	p := resellercontract.WithdrawalPolicy{Channels: []string{}, Minimum: "0.00", FeeMode: "manual", Fee: "0.00"}
+	if s.settings == nil {
+		return p, nil
+	}
+	raw, found, err := s.settings.GetByKey(constants.SettingKeyResellerWithdrawal)
+	if err != nil || !found {
+		return p, err
+	}
+	data, err := json.Marshal(raw)
+	if err != nil || json.Unmarshal(data, &p) != nil {
+		return p, resellercontract.ErrWithdrawPolicy
+	}
+	err = normalizeWithdrawalPolicy(&p)
+	return p, err
+}
+
+func (s *AccountingWithdrawService) SaveWithdrawalPolicy(p resellercontract.WithdrawalPolicy) error {
+	if s.settings == nil {
+		return resellercontract.ErrAccountingUnavailable
+	}
+	if err := normalizeWithdrawalPolicy(&p); err != nil {
+		return err
+	}
+	_, err := s.settings.Upsert(constants.SettingKeyResellerWithdrawal, jsonmap.JSON{
+		"minimum": p.Minimum, "fee": p.Fee, "fee_mode": p.FeeMode, "daily_limit": p.DailyLimit, "channels": p.Channels, "notice": p.Notice,
+	})
+	return err
 }
 
 func (s *AccountingWithdrawService) ApplyUserWithdraw(userID uint, input resellercontract.WithdrawApplyInput) (*resellerdomain.WithdrawRequest, error) {
@@ -55,11 +137,44 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 	if currency == "" {
 		return nil, resellercontract.ErrWithdrawCurrencyUnavailable
 	}
-	if channel == "" || account == "" {
+	if channel == "" || account == "" || utf8.RuneCountInString(channel) > 64 || utf8.RuneCountInString(account) > 255 || !input.Amount.Equal(amount) || len(currency) > 16 {
 		return nil, resellercontract.ErrWithdrawAmountInvalid
 	}
+	policy, err := s.WithdrawalPolicy()
+	if err != nil {
+		return nil, err
+	}
+	minimum, _ := decimal.NewFromString(policy.Minimum)
+	if amount.LessThan(minimum) || (len(policy.Channels) > 0 && !slices.Contains(policy.Channels, channel)) {
+		return nil, resellercontract.ErrWithdrawPolicy
+	}
+	fee, _ := decimal.NewFromString(policy.Fee)
+	if policy.FeeMode == "percent" {
+		fee = fee.Mul(amount).DivRound(decimal.NewFromInt(100), 2)
+	}
+	if fee.GreaterThanOrEqual(amount) {
+		return nil, resellercontract.ErrWithdrawPolicy
+	}
 	var createdID uint
-	err := s.store.WithinWithdrawTransaction(func(store resellercontract.AccountingWithdrawStore) error {
+	err = s.store.WithinWithdrawTransaction(func(store resellercontract.AccountingWithdrawStore) error {
+		profile, err := store.GetProfileForUpdate(resellerID)
+		if err != nil {
+			return err
+		}
+		if err := RequireActiveProfile(profile); err != nil {
+			return err
+		}
+		if policy.DailyLimit > 0 {
+			now := time.Now()
+			since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+			count, err := store.CountWithdrawalsSince(resellerID, since)
+			if err != nil {
+				return err
+			}
+			if count >= int64(policy.DailyLimit) {
+				return resellercontract.ErrWithdrawPolicy
+			}
+		}
 		balance, err := store.GetOrCreateBalanceAccountForUpdate(resellerID, currency)
 		if err != nil {
 			return err
@@ -127,6 +242,8 @@ func (s *AccountingWithdrawService) ApplyWithdraw(resellerID uint, input reselle
 			return resellercontract.ErrWithdrawInsufficient
 		}
 		req := &resellerdomain.WithdrawRequest{
+			FeeAmount:  money.FromDecimal(fee),
+			FeeFixed:   policy.FeeMode != "manual",
 			ResellerID: resellerID,
 			Amount:     money.FromDecimal(amount),
 			Currency:   currency,
@@ -163,6 +280,21 @@ func (s *AccountingWithdrawService) ReviewWithdraw(adminID uint, withdrawID uint
 		return nil, resellercontract.ErrWithdrawStatusInvalid
 	}
 	err := s.store.WithinWithdrawTransaction(func(store resellercontract.AccountingWithdrawStore) error {
+		initial, err := store.GetWithdrawRequestByID(withdrawID)
+		if err != nil {
+			return err
+		}
+		if initial == nil {
+			return productcontract.ErrNotFound
+		}
+		profile, err := store.GetProfileForUpdate(initial.ResellerID)
+		if err != nil {
+			return err
+		}
+		balance, err := store.GetOrCreateBalanceAccountForUpdate(initial.ResellerID, initial.Currency)
+		if err != nil {
+			return err
+		}
 		req, err := store.GetWithdrawRequestByIDForUpdate(withdrawID)
 		if err != nil {
 			return err
@@ -178,6 +310,14 @@ func (s *AccountingWithdrawService) ReviewWithdraw(adminID uint, withdrawID uint
 		req.ProcessedAt = &now
 		req.UpdatedAt = now
 		if act == resellercontract.WithdrawActionReject {
+			var refunded []uint
+			if req.RefundHold {
+				refunded, err = store.RefundedOrdersForWithdrawal(withdrawID)
+				if err != nil {
+					return err
+				}
+			}
+			req.RefundHold = false
 			req.Status = resellerdomain.WithdrawStatusRejected
 			req.RejectReason = strings.TrimSpace(rejectReason)
 			req.FeeAmount = money.FromDecimal(decimal.Zero)
@@ -187,7 +327,18 @@ func (s *AccountingWithdrawService) ReviewWithdraw(adminID uint, withdrawID uint
 			}); err != nil {
 				return err
 			}
+			for _, orderID := range refunded {
+				if err := store.CancelOffsetOrderEntries(orderID, req.ResellerID, req.Currency); err != nil {
+					return err
+				}
+			}
 		} else {
+			if req.RefundHold || RequireActiveProfile(profile) != nil || balance.Status != resellerdomain.BalanceStatusNormal || balance.AvailableAmountCache.Decimal.IsNegative() {
+				return resellercontract.ErrWithdrawHold
+			}
+			if req.FeeFixed && !fee.Decimal.Equal(req.FeeAmount.Decimal) {
+				return resellercontract.ErrWithdrawFeeInvalid
+			}
 			// 手续费只允许落在 [0, 提现金额) 区间：负数会把实际打款金额做大，
 			// 等于或超过提现金额则等于不付款，两者都不允许。
 			// 先按分归一化再比较：直接构造的三位小数（如 9.999）不能绕过边界，

@@ -21,6 +21,7 @@ import (
 )
 
 type financeServiceStub struct {
+	adminhttp.AdminWithdrawReviewService
 	dashboard resellermodule.UserFinanceDashboard
 	err       error
 }

@@ -10,6 +10,7 @@ import (
 
 // ProfileListFilter 管理端分销商资料过滤条件。
 type ProfileListFilter struct {
+	ParentResellerID uint
 	Page             int
 	PageSize         int
 	UserID           uint
@@ -62,6 +63,12 @@ type SiteConfigRepository interface {
 // ManagementStore 是入驻/审批/域名管理用例所需的持久化与事务端口。
 // WithinTransaction 不得向用例暴露具体数据库连接类型。
 type ManagementStore interface {
+	GetProfileByInviteCode(code string) (*resellerdomain.Profile, error)
+	GetProfileForUpdate(id uint) (*resellerdomain.Profile, error)
+	ListProfiles(filter ProfileListFilter) ([]resellerdomain.Profile, int64, error)
+	GetProductWithSettings(resellerID, productID uint) (*ProductSettingProductRow, error)
+	SaveChildSupply(profile *resellerdomain.Profile) error
+	ListSupplyOrders(parentID, childID uint, page int) ([]SupplyOrder, int64, error)
 	WithinManagementTransaction(fn func(store ManagementStore) error) error
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	GetProfileByID(id uint) (*resellerdomain.Profile, error)
@@ -75,6 +82,17 @@ type ManagementStore interface {
 	GetDomainByIDForUpdate(id uint) (*resellerdomain.Domain, error)
 	UpdateDomain(domain *resellerdomain.Domain) error
 	FindDomainByHost(host string) (*resellerdomain.Domain, error)
+}
+
+type SupplyOrder struct {
+	OrderNo   string       `json:"order_no"`
+	Status    string       `json:"status"`
+	Currency  string       `json:"currency"`
+	Base      money.Amount `json:"base"`
+	Supply    money.Amount `json:"supply"`
+	Profit    money.Amount `json:"profit"`
+	Net       money.Amount `json:"net"`
+	CreatedAt time.Time    `json:"created_at"`
 }
 
 // ProductSettingListFilter 用户侧分销商品配置列表过滤条件。

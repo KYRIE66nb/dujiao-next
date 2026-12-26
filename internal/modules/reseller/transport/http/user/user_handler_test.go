@@ -21,6 +21,7 @@ import (
 )
 
 type managementStub struct {
+	ManagementService
 	profile  *resellerdomain.Profile
 	domains  []resellerdomain.Domain
 	canApply bool

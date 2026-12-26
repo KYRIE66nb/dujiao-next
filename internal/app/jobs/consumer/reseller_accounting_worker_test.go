@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	resellerapplication "github.com/dujiao-next/internal/modules/reseller/application"
@@ -46,7 +47,7 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 		}
 	}
 	must(err)
-	must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}))
+	must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}, &resellerdomain.WithdrawRequest{}))
 	now := time.Now()
 	owner := userdomain.User{Email: "seller@example.test", EmailVerifiedAt: &now, Locale: "zh-CN"}
 	must(db.Create(&owner).Error)
@@ -135,7 +136,7 @@ func TestResellerConfirmLedgerWorkerMarksDueEntriesAvailable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db failed: %v", err)
 	}
-	if err := db.AutoMigrate(&resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}); err != nil {
+	if err := db.AutoMigrate(&resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}, &fulfillmentdomain.Fulfillment{}); err != nil {
 		t.Fatalf("migrate failed: %v", err)
 	}
 	past := time.Now().Add(-time.Minute)

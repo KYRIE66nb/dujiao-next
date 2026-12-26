@@ -24,6 +24,7 @@ type UserFinanceQueryService interface {
 
 // UserWithdrawService 是用户中心提现写操作所需的最小用例接口。
 type UserWithdrawService interface {
+	WithdrawalPolicy() (resellermodule.WithdrawalPolicy, error)
 	ApplyUserWithdraw(userID uint, input resellermodule.WithdrawApplyInput) (*resellerdomain.WithdrawRequest, error)
 }
 
@@ -126,6 +127,18 @@ func (h *UserFinanceHandler) ListWithdraws(c *gin.Context) {
 		return
 	}
 	response.SuccessWithPage(c, dto.NewResellerWithdrawRespList(rows), response.BuildPagination(page, pageSize, total))
+}
+
+func (h *UserFinanceHandler) WithdrawalPolicy(c *gin.Context) {
+	if _, ok := ginutil.GetUserID(c); !ok {
+		return
+	}
+	p, err := h.withdraw.WithdrawalPolicy()
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.settings_fetch_failed", err)
+		return
+	}
+	response.Success(c, p)
 }
 
 // ApplyWithdraw 提交当前用户的分销提现申请。

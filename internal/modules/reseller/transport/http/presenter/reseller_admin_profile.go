@@ -15,6 +15,9 @@ type AdminResellerProfileUserResp struct {
 }
 
 type AdminResellerProfileResp struct {
+	ParentResellerID     uint                          `json:"parent_reseller_id"`
+	CanRecruit           bool                          `json:"can_recruit"`
+	SupplyPaused         bool                          `json:"supply_paused"`
 	ID                   uint                          `json:"id"`
 	UserID               uint                          `json:"user_id"`
 	Status               string                        `json:"status"`
@@ -59,6 +62,7 @@ func NewAdminResellerProfileResp(profile *resellerdomain.Profile) *AdminReseller
 		return nil
 	}
 	resp := &AdminResellerProfileResp{
+		ParentResellerID: profile.ParentResellerID, CanRecruit: profile.CanRecruit, SupplyPaused: profile.SupplyPaused,
 		ID:                   profile.ID,
 		UserID:               profile.UserID,
 		Status:               profile.Status,

@@ -53,7 +53,7 @@ func (c *Container) initPolicyAndSettingServices() {
 	c.ResellerSiteConfigService = reseller.NewSiteConfigService(c.ResellerStore)
 	c.ResellerProductSettingService = reseller.NewProductSettingService(c.ResellerStore, c.ProductRepo)
 	c.ResellerAccountingQuery = reseller.NewAccountingQueryService(c.ResellerStore)
-	c.ResellerAccountingWithdraw = reseller.NewAccountingWithdrawService(c.ResellerStore)
+	c.ResellerAccountingWithdraw = reseller.NewAccountingWithdrawService(c.ResellerStore, c.SettingRepo)
 	c.ResellerAccountingLedger = reseller.NewAccountingLedgerService(
 		c.ResellerStore,
 		c.Config.Reseller.SettlementConfirmDays,

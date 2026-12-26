@@ -262,7 +262,10 @@ onMounted(() => {
                 </a>
                 <span v-else>-</span>
               </TableCell>
-              <TableCell class="min-w-[110px] px-6 py-4 text-xs text-foreground">{{ ledgerTypeLabel(item.type) }}</TableCell>
+              <TableCell class="min-w-[110px] px-6 py-4 text-xs text-foreground">
+                {{ ledgerTypeLabel(item.type) }}
+                <div v-if="item.supply_income" class="mt-1 text-muted-foreground">{{ t('admin.resellerProfiles.team.supply') }}</div>
+              </TableCell>
               <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ item.amount || '0.00' }}</TableCell>
               <TableCell class="px-6 py-4 font-mono text-xs text-muted-foreground">{{ item.currency || '-' }}</TableCell>
               <TableCell class="min-w-[110px] px-6 py-4 text-xs">

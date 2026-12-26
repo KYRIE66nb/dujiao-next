@@ -480,6 +480,7 @@ const (
 	SettingKeyGoogleAuthConfig         = "google_auth_config"
 	SettingKeyDashboardConfig          = "dashboard_config"
 	SettingKeyNotificationCenterConfig = "notification_center_config"
+	SettingKeyResellerWithdrawal       = "reseller_withdrawal_config"
 	SettingKeyAffiliateConfig          = "affiliate_config"
 	SettingKeyTelegramBotConfig        = "telegram_bot_config"
 	SettingKeyTelegramBotRuntimeStatus = "telegram_bot_runtime_status"

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -34,6 +35,7 @@ func openResellerAccountingRepoTestDB(t *testing.T) *gorm.DB {
 		&admindomain.Admin{},
 		&userdomain.User{},
 		&orderdomain.Order{},
+		&fulfillmentdomain.Fulfillment{},
 		&paymentdomain.Payment{},
 		&resellerdomain.Profile{},
 		&resellerdomain.Domain{},
@@ -147,7 +149,7 @@ func TestResellerAccountingRepositoryMarkDueLedgersAvailable(t *testing.T) {
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("seed ledger rows failed: %v", err)
 	}
-	affected, err := repo.MarkDueLedgerEntriesAvailable(now)
+	affected, err := repo.MarkDueLedgerEntriesAvailable(now, resellercontract.LedgerScope{ResellerID: profile.ID, Currency: "USD"})
 	if err != nil {
 		t.Fatalf("mark due failed: %v", err)
 	}

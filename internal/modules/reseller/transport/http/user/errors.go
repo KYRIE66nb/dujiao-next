@@ -19,6 +19,10 @@ type mappedError struct {
 }
 
 var userManagementErrorRules = []mappedError{
+	{target: resellermodule.ErrTeamInvalid, code: response.CodeBadRequest, key: "error.reseller_team_invalid"},
+	{target: resellermodule.ErrPriceBelowBase, code: response.CodeBadRequest, key: "error.reseller_price_invalid"},
+	{target: productcontract.ErrProductSKUInvalid, code: response.CodeBadRequest, key: "error.order_item_invalid"},
+	{target: productcontract.ErrNotFound, code: response.CodeNotFound, key: "error.not_found"},
 	{target: resellermodule.ErrNotOpened, code: response.CodeBadRequest, key: "error.bad_request"},
 	{target: resellermodule.ErrApplyDisabled, code: response.CodeForbidden, key: "error.forbidden"},
 	{target: resellermodule.ErrProfileInactive, code: response.CodeBadRequest, key: "error.forbidden"},
@@ -92,6 +96,7 @@ func respondUserProductSettingError(c *gin.Context, err error, fallbackKey strin
 }
 
 var userFinanceErrorRules = []mappedError{
+	{target: resellermodule.ErrWithdrawPolicy, code: response.CodeBadRequest, key: "error.reseller_withdraw_policy"},
 	{target: resellermodule.ErrNotOpened, code: response.CodeBadRequest, key: "error.bad_request"},
 	{target: resellermodule.ErrProfileInactive, code: response.CodeBadRequest, key: "error.reseller_profile_inactive"},
 	{target: resellermodule.ErrSettlementUnavailable, code: response.CodeBadRequest, key: "error.reseller_settlement_unavailable"},

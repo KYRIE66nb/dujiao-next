@@ -24,6 +24,7 @@
       <!-- 状态 stepper -->
       <Card class="p-5">
         <p class="mb-4 text-xs font-semibold text-muted-foreground">{{ t('resellerConsole.apply.currentStatus') }}: {{ statusText }}</p>
+        <p v-if="snapshot?.profile?.parent_reseller_id" class="mb-4 text-sm">{{ t('resellerConsole.team.parent', { id: snapshot.profile.parent_reseller_id }) }}</p>
         <div class="flex items-start">
           <template v-for="(step, i) in steps" :key="i">
             <div class="flex w-20 shrink-0 flex-col items-center gap-1.5 text-center">
@@ -59,6 +60,11 @@
         <!-- 申请表单 / 不可申请 -->
         <Card class="p-5 lg:col-span-2">
           <form v-if="state.modules.apply.enabled" class="space-y-4" @submit.prevent="submit">
+            <div class="space-y-2">
+              <Label for="invite-code">{{ t('resellerConsole.team.code') }}</Label>
+              <Input id="invite-code" v-model.trim="inviteCode" maxlength="32" autocomplete="off" :disabled="submitting" />
+              <p class="text-xs text-muted-foreground">{{ t('resellerConsole.team.inviteHint') }}</p>
+            </div>
             <Label class="block text-sm font-semibold text-foreground">
               {{ t('personalCenter.reseller.applyReasonPlaceholder') }}
             </Label>
@@ -96,6 +102,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import ResellerPageState from '../../components/reseller-console/ResellerPageState.vue'
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
@@ -107,6 +114,7 @@ const { t } = useI18n()
 const { loading, snapshot, state, load } = useResellerProfile()
 const submitting = ref(false)
 const reason = ref('')
+const inviteCode = ref('')
 const alert = ref<PageAlert | null>(null)
 
 const statusText = computed(() => {
@@ -149,7 +157,8 @@ const submit = async () => {
   alert.value = null
   submitting.value = true
   try {
-    await resellerAPI.apply({ reason: reason.value })
+    await resellerAPI.apply({ reason: reason.value, invite_code: inviteCode.value || undefined })
+    inviteCode.value = ''
     reason.value = ''
     await load()
     alert.value = { level: 'success', message: t('personalCenter.common.saveSuccess') }

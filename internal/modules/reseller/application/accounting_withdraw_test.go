@@ -34,7 +34,9 @@ func TestAccountingWithdrawServiceRejectsInvalidAmount(t *testing.T) {
 	}
 }
 
-type accountingWithdrawStoreStub struct{}
+type accountingWithdrawStoreStub struct {
+	resellercontract.AccountingWithdrawStore
+}
 
 func (accountingWithdrawStoreStub) WithinWithdrawTransaction(fn func(store resellercontract.AccountingWithdrawStore) error) error {
 	return fn(accountingWithdrawStoreStub{})

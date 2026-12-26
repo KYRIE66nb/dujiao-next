@@ -16,6 +16,7 @@ import IdCell from '@/components/IdCell.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogHeader, DialogScrollContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -47,6 +48,7 @@ const pagination = ref({
 })
 
 const filters = reactive({
+  parentId: '',
   keyword: '',
   userId: '',
   status: '__all__',
@@ -65,6 +67,7 @@ const approveForm = reactive({
   maxMarkup: '0.00',
 })
 const editForm = reactive({
+  canRecruit: false,
   defaultMarkup: '0.00',
   maxMarkup: '0.00',
   settlementStatus: RESELLER_SETTLEMENT_STATUS_NORMAL,
@@ -78,6 +81,7 @@ const fetchRows = async (page = 1, options: ListFetchOptions = {}) => {
   if (!options.preserveRows) loading.value = true
   try {
     const response = await adminAPI.getResellerProfiles({
+      parent_reseller_id: filters.parentId || undefined,
       page,
       page_size: pagination.value.page_size,
       keyword: filters.keyword || undefined,
@@ -212,6 +216,7 @@ const submitReasonAction = async () => {
 }
 
 const openEditDialog = (row: AdminResellerProfile) => {
+  editForm.canRecruit = Boolean(row.can_recruit)
   selectedProfile.value = row
   editForm.defaultMarkup = row.default_markup_percent || '0.00'
   editForm.maxMarkup = row.max_markup_percent || '0.00'
@@ -227,6 +232,7 @@ const submitEditProfile = async () => {
   operatingId.value = row.id
   try {
     await adminAPI.updateResellerProfile(row.id, {
+      can_recruit: row.parent_reseller_id || row.status !== 'active' ? undefined : editForm.canRecruit,
       default_markup_percent: editForm.defaultMarkup.trim() || '0.00',
       max_markup_percent: editForm.maxMarkup.trim() || '0.00',
       settlement_status: editForm.settlementStatus,
@@ -275,6 +281,9 @@ onMounted(() => {
         </div>
         <div class="w-full md:w-32">
           <Input v-model="filters.userId" :placeholder="t('admin.resellerProfiles.filters.userId')" @update:modelValue="debouncedSearch" />
+        </div>
+        <div class="w-full md:w-36">
+          <Input v-model="filters.parentId" :placeholder="t('admin.resellerProfiles.team.parent')" @update:modelValue="debouncedSearch" />
         </div>
         <div class="w-full md:w-44">
           <Select v-model="filters.status" @update:modelValue="handleSearch">
@@ -342,6 +351,11 @@ onMounted(() => {
           <TableRow v-for="item in rows" :key="item.id" class="hover:bg-muted/30">
             <TableCell class="px-6 py-4">
               <IdCell :value="item.id" />
+              <div class="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+                <a v-if="item.parent_reseller_id" class="text-primary hover:underline" :href="profileDetailLink(item.parent_reseller_id)">{{ t('admin.resellerProfiles.team.child', { id: item.parent_reseller_id }) }}</a>
+                <button v-else-if="item.can_recruit" class="text-primary hover:underline" @click="filters.parentId = String(item.id); handleSearch()">{{ t('admin.resellerProfiles.team.view') }}</button>
+                <span v-else>{{ t('admin.resellerProfiles.team.direct') }}</span>
+              </div>
             </TableCell>
             <TableCell class="min-w-[200px] px-6 py-4 text-xs text-muted-foreground">
               <div class="text-foreground break-words">{{ item.user?.display_name || '-' }}</div>
@@ -445,6 +459,7 @@ onMounted(() => {
         <DialogHeader>
           <DialogTitle>{{ t('admin.resellerProfiles.actions.approveDialogTitle', { id: selectedProfile?.id || '-' }) }}</DialogTitle>
         </DialogHeader>
+        <p v-if="selectedProfile?.parent_reseller_id" class="rounded-lg bg-muted p-3 text-sm">{{ t('admin.resellerProfiles.team.approve', { id: selectedProfile.parent_reseller_id }) }}</p>
         <div class="space-y-4">
           <div class="grid gap-2">
             <Label>{{ t('admin.resellerProfiles.table.defaultMarkup') }}</Label>
@@ -496,6 +511,13 @@ onMounted(() => {
           <div class="grid gap-2">
             <Label>{{ t('admin.resellerProfiles.table.maxMarkup') }}</Label>
             <Input v-model="editForm.maxMarkup" inputmode="decimal" placeholder="0.00" />
+          </div>
+          <div v-if="selectedProfile?.status === 'active' && !selectedProfile.parent_reseller_id" class="rounded-lg border p-3 sm:col-span-2">
+            <div class="flex items-center justify-between gap-3">
+              <Label for="can-recruit">{{ t('admin.resellerProfiles.team.enable') }}</Label>
+              <Switch id="can-recruit" v-model="editForm.canRecruit" />
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.resellerProfiles.team.hint') }}</p>
           </div>
           <div class="grid gap-2 sm:col-span-2">
             <Label>{{ t('admin.resellerProfiles.table.settlement') }}</Label>

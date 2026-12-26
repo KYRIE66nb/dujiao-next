@@ -93,6 +93,70 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 	if !snapshot.ProfitEligible {
 		return nil
 	}
+	var childRefunds map[uint]decimal.Decimal
+	if snapshot.ParentResellerID != 0 {
+		childRefunds, err = store.ChildRefundTotals(order.ID)
+		if err != nil {
+			return err
+		}
+	}
+	return forEachPayee(snapshot, func(payee *resellerdomain.OrderSnapshot, suffix string) error {
+		return s.deductPayeeRefund(store, order, refundRecord, refundedBefore, payee, suffix, childRefunds)
+	})
+}
+
+// 两级合计先按累计退款比例取整，再分配到各级，避免两个半分各扣一分。
+func splitReversal(up, down, sale, refunded decimal.Decimal) (decimal.Decimal, decimal.Decimal) {
+	combined := up.Add(down)
+	if combined.IsZero() {
+		return decimal.Zero, decimal.Zero
+	}
+	target := combined.Mul(refunded).DivRound(sale, 2)
+	supplier := target.Mul(up).DivRound(combined, 2)
+	return supplier, target.Sub(supplier)
+}
+
+// 按子单退回该行的实际价差；没有指定商品的主单退款在剩余货款中按比例分摊。
+func refundTarget(snapshot *resellerdomain.OrderSnapshot, children map[uint]decimal.Decimal, total, refunded, profit decimal.Decimal, parent bool) (decimal.Decimal, error) {
+	if refunded.GreaterThanOrEqual(total) {
+		return profit, nil
+	}
+	if snapshot.ParentResellerID == 0 {
+		return profit.Mul(refunded).DivRound(total, 2), nil
+	}
+	up := snapshot.ParentProfitAmount.Decimal
+	down := total.Sub(snapshot.BaseAmount.Decimal)
+	items, _ := snapshot.PricingSnapshotJSON["items"].([]interface{})
+	allocated, reversedUp, reversedDown := decimal.Zero, decimal.Zero, decimal.Zero
+	matched := 0
+	for _, raw := range items {
+		item, _ := raw.(map[string]interface{})
+		amount, ok := children[uintFromOrderSnapshotValue(item["child_order_id"])]
+		if !ok {
+			continue
+		}
+		sale := decimalFromSnapshotValue(item["reseller_total_amount"])
+		if !sale.IsPositive() || amount.GreaterThan(sale) {
+			return decimal.Zero, resellercontract.ErrLedgerInvalidSnapshot
+		}
+		a, b := splitReversal(decimalFromSnapshotValue(item["parent_profit_amount"]), decimalFromSnapshotValue(item["profit_amount"]), sale, amount)
+		reversedUp = reversedUp.Add(a)
+		reversedDown = reversedDown.Add(b)
+		allocated = allocated.Add(amount)
+		matched++
+	}
+	if matched != len(children) || allocated.GreaterThan(refunded) || reversedUp.GreaterThan(up) || reversedDown.GreaterThan(down) {
+		return decimal.Zero, resellercontract.ErrLedgerInvalidSnapshot
+	}
+	a, b := splitReversal(up.Sub(reversedUp), down.Sub(reversedDown), total.Sub(allocated), refunded.Sub(allocated))
+	if parent {
+		return reversedUp.Add(a), nil
+	}
+	return reversedDown.Add(b), nil
+}
+
+func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.AccountingLedgerStore, order *orderdomain.Order, refundRecord *orderdomain.OrderRefundRecord, refundedBefore decimal.Decimal, snapshot *resellerdomain.OrderSnapshot, suffix string, childRefunds map[uint]decimal.Decimal) error {
+	refundAmount := refundRecord.Amount.Decimal.Round(2)
 	profit := snapshot.ProfitAmount.Decimal.Round(2)
 	if profit.LessThanOrEqual(decimal.Zero) {
 		return nil
@@ -112,7 +176,26 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 	if refundAmount.GreaterThan(remainingBefore) {
 		refundAmount = remainingBefore
 	}
-	deductedSoFar, err := store.SumLedgerAmountByOrderAndType(order.ID, resellerdomain.LedgerTypeRefundDeduct)
+	key := fmt.Sprintf("refund_deduct:%d", refundRecord.ID) + suffix
+	existing, err := store.GetLedgerEntryByIdempotencyKey(key)
+	if err != nil || existing != nil {
+		return err
+	}
+	currency := strings.TrimSpace(snapshot.Currency)
+	if currency == "" {
+		currency = strings.TrimSpace(refundRecord.Currency)
+	}
+	if currency == "" {
+		currency = strings.TrimSpace(order.Currency)
+	}
+	if currency == "" {
+		return resellercontract.ErrLedgerInvalidSnapshot
+	}
+	// 确认任务、提现与退款串行读取同一账户的流水状态。
+	if _, err := store.GetOrCreateBalanceAccountForUpdate(snapshot.ResellerID, currency); err != nil {
+		return err
+	}
+	deductedSoFar, err := store.SumPayeeRefunds(order.ID, snapshot.ResellerID)
 	if err != nil {
 		return err
 	}
@@ -121,12 +204,16 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 	if remainingProfit.LessThanOrEqual(decimal.Zero) {
 		// 分次退款时，按分取整可能在最后一笔之前已扣完收益。
 		if fullyRefunded {
-			return settleRefund(store, snapshot, order.ID, snapshot.Currency, true, time.Now())
+			return settleRefund(store, snapshot, order.ID, currency, true, time.Now())
 		}
 		return nil
 	}
 	ratio := refundAmount.Div(orderAmount)
-	deduct := profit.Mul(ratio).Round(2)
+	target, err := refundTarget(snapshot, childRefunds, orderAmount, refundedBefore.Add(refundAmount), profit, suffix != "")
+	if err != nil {
+		return err
+	}
+	deduct := target.Sub(deductedSoFar.Abs())
 	if fullyRefunded || deduct.GreaterThan(remainingProfit) {
 		deduct = remainingProfit
 	}
@@ -147,8 +234,17 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 			if !ok {
 				continue
 			}
+			if len(childRefunds) > 0 && refundRecord.OrderID != order.ID && uintFromOrderSnapshotValue(itemMap["child_order_id"]) != refundRecord.OrderID {
+				continue
+			}
 			itemProfit := decimalFromSnapshotValue(itemMap["profit_amount"])
+			if suffix != "" {
+				itemProfit = decimalFromSnapshotValue(itemMap["parent_profit_amount"])
+			}
 			itemDeduct := itemProfit.Mul(allocRatio).Round(2)
+			if len(childRefunds) > 0 && refundRecord.OrderID != order.ID {
+				itemDeduct = deduct
+			}
 			if itemDeduct.LessThanOrEqual(decimal.Zero) {
 				continue
 			}
@@ -165,7 +261,7 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 
 	deductStatus := resellerdomain.LedgerStatusAvailable
 	var deductAvailableAt *time.Time
-	profitEntry, err := store.GetLedgerEntryByIdempotencyKey(fmt.Sprintf("order_profit:%d", order.ID))
+	profitEntry, err := store.GetLedgerEntryByIdempotencyKey(fmt.Sprintf("order_profit:%d", order.ID) + suffix)
 	if err != nil {
 		return err
 	}
@@ -184,7 +280,7 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 		OrderID:     &orderID,
 		Type:        resellerdomain.LedgerTypeRefundDeduct,
 		Amount:      money.FromDecimal(deduct.Neg()),
-		Currency:    strings.TrimSpace(snapshot.Currency),
+		Currency:    currency,
 		Status:      deductStatus,
 		AvailableAt: deductAvailableAt,
 		EmailNextAt: &now,
@@ -197,21 +293,16 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 			"snapshot_id":            snapshot.ID,
 			"deduct_status":          deductStatus,
 		},
-		IdempotencyKey: fmt.Sprintf("refund_deduct:%d", refundRecord.ID),
+		IdempotencyKey: key,
+		SupplyIncome:   suffix != "",
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	if entry.Currency == "" {
-		entry.Currency = strings.TrimSpace(refundRecord.Currency)
-	}
-	if entry.Currency == "" {
-		entry.Currency = strings.TrimSpace(order.Currency)
-	}
-	if entry.Currency == "" {
-		return resellercontract.ErrLedgerInvalidSnapshot
-	}
 	_, err = store.CreateLedgerEntryIfNotExists(entry)
 	if err != nil {
+		return err
+	}
+	if err := store.HoldRefundWithdrawals(order.ID, snapshot.ResellerID); err != nil {
 		return err
 	}
 	return settleRefund(store, snapshot, order.ID, entry.Currency, fullyRefunded, now)
@@ -219,10 +310,6 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 
 func settleRefund(store resellercontract.AccountingLedgerStore, snapshot *resellerdomain.OrderSnapshot, orderID uint, currency string, full bool, now time.Time) error {
 	if full {
-		// 与提现保持相同的锁顺序：先锁余额，再锁订单流水。
-		if _, err := store.GetOrCreateBalanceAccountForUpdate(snapshot.ResellerID, currency); err != nil {
-			return err
-		}
 		if err := store.CancelOffsetOrderEntries(orderID, snapshot.ResellerID, currency); err != nil {
 			return err
 		}

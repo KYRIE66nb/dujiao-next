@@ -216,6 +216,10 @@ export interface ResellerProfileSummaryData {
 }
 
 export interface ResellerManagementProfileData {
+    parent_reseller_id?: number
+    can_recruit?: boolean
+    invite_code?: string
+    supply_paused?: boolean
     id: number
     status: string
     order_email_enabled?: boolean
@@ -250,6 +254,7 @@ export interface ResellerManagementSnapshotData {
 }
 
 export interface ResellerApplyPayload {
+    invite_code?: string
     reason?: string
 }
 
@@ -389,6 +394,7 @@ export interface ResellerBalanceData {
 }
 
 export interface ResellerLedgerData {
+    supply_income?: boolean
     id: number
     order_id?: number
     type: string
@@ -401,6 +407,7 @@ export interface ResellerLedgerData {
 }
 
 export interface ResellerWithdrawData {
+    refund_hold?: boolean
     id: number
     amount: string
     fee_amount?: string

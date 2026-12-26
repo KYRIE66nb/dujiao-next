@@ -49,10 +49,15 @@ func (r *Store) GetOrderEmail(id uint) (*resellercontract.OrderEmail, error) {
 		MetadataJSON jsonmap.JSON `gorm:"type:json"`
 	}
 	result := r.db.Table("reseller_ledger_entries AS l").
-		Select("l.type, l.amount, l.currency, l.available_at, l.metadata_json, o.order_no, s.domain, s.base_amount, s.reseller_amount, s.profit_amount, u.email, u.locale").
-		Joins("JOIN orders o ON o.id = l.order_id AND o.reseller_id = l.reseller_id AND o.deleted_at IS NULL").
-		Joins("JOIN reseller_order_snapshots s ON s.order_id = l.order_id AND s.reseller_id = l.reseller_id AND s.deleted_at IS NULL").
-		Joins("JOIN reseller_profiles p ON p.id = l.reseller_id AND p.user_id = s.reseller_user_id AND p.deleted_at IS NULL").
+		Select(`l.type,l.amount,l.currency,l.available_at,l.metadata_json,o.order_no,s.domain,u.email,u.locale,
+			CASE WHEN l.supply_income THEN s.parent_base_amount ELSE s.base_amount END AS base_amount,
+			CASE WHEN l.supply_income THEN s.base_amount ELSE s.reseller_amount END AS reseller_amount,
+			CASE WHEN l.supply_income THEN s.parent_profit_amount ELSE s.profit_amount END AS profit_amount`).
+		Joins("JOIN orders o ON o.id = l.order_id AND o.deleted_at IS NULL").
+		Joins("JOIN reseller_order_snapshots s ON s.order_id = l.order_id AND s.reseller_id=o.reseller_id AND s.deleted_at IS NULL").
+		Joins(`JOIN reseller_profiles p ON p.id = l.reseller_id AND p.deleted_at IS NULL AND
+			((NOT l.supply_income AND p.id=s.reseller_id AND p.user_id=s.reseller_user_id) OR
+			 (l.supply_income AND p.id=s.parent_reseller_id AND p.user_id=s.parent_user_id))`).
 		Joins("JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL").
 		Where("l.id = ? AND l.deleted_at IS NULL AND l.email_sent_at IS NULL", id).
 		Where("p.status = ? AND u.status = ? AND u.email_verified_at IS NOT NULL", resellerdomain.ProfileStatusActive, constants.UserStatusActive).
@@ -131,10 +136,21 @@ func (r *Store) GetLedgerEntryByIdempotencyKey(key string) (*resellerdomain.Ledg
 	return &row, nil
 }
 
-// MarkDueLedgerEntriesAvailable 将到期确认流水转为可提现。
-func (r *Store) MarkDueLedgerEntriesAvailable(now time.Time) (int64, error) {
-	res := r.db.Model(&resellerdomain.LedgerEntry{}).
+func (r *Store) dueLedger(now time.Time) *gorm.DB {
+	return r.db.Model(&resellerdomain.LedgerEntry{}).
 		Where("status = ? AND available_at IS NOT NULL AND available_at <= ? AND deleted_at IS NULL", resellerdomain.LedgerStatusPendingConfirm, now).
+		Where(`order_id IS NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.id=reseller_ledger_entries.order_id AND o.deleted_at IS NULL AND
+		(o.status IN ('delivered','completed') OR (o.status='partially_refunded' AND o.refunded_amount>0 AND
+		(EXISTS (SELECT 1 FROM fulfillments f WHERE f.order_id=o.id AND f.status='delivered' AND f.deleted_at IS NULL)
+		 OR (EXISTS (SELECT 1 FROM orders c WHERE c.parent_id=o.id AND c.deleted_at IS NULL) AND NOT EXISTS (
+		 SELECT 1 FROM orders c WHERE c.parent_id=o.id AND c.deleted_at IS NULL AND c.status NOT IN ('delivered','completed')
+		 AND c.refunded_amount<c.total_amount AND NOT EXISTS (SELECT 1 FROM fulfillments f WHERE f.order_id=c.id AND f.status='delivered' AND f.deleted_at IS NULL)))))))`)
+}
+
+// MarkDueLedgerEntriesAvailable 将到期确认流水转为可提现。
+func (r *Store) MarkDueLedgerEntriesAvailable(now time.Time, scope resellercontract.LedgerScope) (int64, error) {
+	res := r.dueLedger(now).
+		Where("reseller_id = ? AND currency = ?", scope.ResellerID, scope.Currency).
 		Updates(map[string]interface{}{
 			"status":     resellerdomain.LedgerStatusAvailable,
 			"updated_at": now,
@@ -145,8 +161,7 @@ func (r *Store) MarkDueLedgerEntriesAvailable(now time.Time) (int64, error) {
 // ListDueLedgerScopes 列出到期待确认流水涉及的分销商与币种组合。
 func (r *Store) ListDueLedgerScopes(now time.Time) ([]resellercontract.LedgerScope, error) {
 	scopes := make([]resellercontract.LedgerScope, 0)
-	err := r.db.Model(&resellerdomain.LedgerEntry{}).
-		Where("status = ? AND available_at IS NOT NULL AND available_at <= ? AND deleted_at IS NULL", resellerdomain.LedgerStatusPendingConfirm, now).
+	err := r.dueLedger(now).
 		Group("reseller_id, currency").
 		Select("reseller_id, currency").
 		Scan(&scopes).Error
@@ -231,6 +246,41 @@ func (r *Store) CancelOffsetOrderEntries(orderID, resellerID uint, currency stri
 	}
 	return r.db.Model(&resellerdomain.LedgerEntry{}).Where("id IN ?", ids).
 		Updates(map[string]any{"status": resellerdomain.LedgerStatusCanceled, "available_at": nil}).Error
+}
+
+func (r *Store) ChildRefundTotals(orderID uint) (map[uint]decimal.Decimal, error) {
+	var rows []struct {
+		ID             uint
+		RefundedAmount money.Amount
+	}
+	err := r.db.Table("orders").Select("id", "refunded_amount").Where("parent_id=? AND refunded_amount>0 AND deleted_at IS NULL", orderID).Scan(&rows).Error
+	totals := make(map[uint]decimal.Decimal, len(rows))
+	for _, row := range rows {
+		totals[row.ID] = row.RefundedAmount.Decimal
+	}
+	return totals, err
+}
+
+func (r *Store) SumPayeeRefunds(orderID, resellerID uint) (decimal.Decimal, error) {
+	var total decimal.Decimal
+	err := r.db.Model(&resellerdomain.LedgerEntry{}).Where("order_id=? AND reseller_id=? AND type=? AND deleted_at IS NULL", orderID, resellerID, resellerdomain.LedgerTypeRefundDeduct).
+		Select("COALESCE(SUM(amount),0)").Scan(&total).Error
+	return total.Round(2), err
+}
+
+func (r *Store) RefundedOrdersForWithdrawal(withdrawID uint) ([]uint, error) {
+	var ids []uint
+	err := r.db.Table("reseller_ledger_entries l").
+		Joins("JOIN orders o ON o.id = l.order_id AND o.deleted_at IS NULL").
+		Where("l.withdraw_request_id = ? AND l.deleted_at IS NULL AND o.refunded_amount >= o.total_amount", withdrawID).
+		Distinct().Pluck("l.order_id", &ids).Error
+	return ids, err
+}
+
+func (r *Store) HoldRefundWithdrawals(orderID, resellerID uint) error {
+	locked := r.db.Model(&resellerdomain.LedgerEntry{}).Select("withdraw_request_id").
+		Where("order_id=? AND reseller_id=? AND status=? AND deleted_at IS NULL AND withdraw_request_id IS NOT NULL", orderID, resellerID, resellerdomain.LedgerStatusLocked)
+	return r.db.Model(&resellerdomain.WithdrawRequest{}).Where("id IN (?) AND reseller_id=? AND status=? AND deleted_at IS NULL", locked, resellerID, resellerdomain.WithdrawStatusPending).Update("refund_hold", true).Error
 }
 
 // SumLedgerAmountByOrderAndType 汇总指定订单、指定类型的流水金额（含正负号），用于退款扣减的累计上限保护。

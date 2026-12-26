@@ -18,6 +18,9 @@ import (
 )
 
 type ManagementService interface {
+	Team(uid uint, page int) ([]resellermodule.TeamMember, int64, error)
+	SupplyOrders(uid, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error)
+	SetChildSupply(uid, childID uint, in resellermodule.SupplyChange) error
 	GetUserManagementSnapshot(userID uint) (*resellerdomain.Profile, []resellerdomain.Domain, bool, error)
 	UpdateUserDefaultMarkup(userID uint, value string) (*resellerdomain.Profile, error)
 	UpdateUserOrderEmail(userID uint, enabled bool) error
@@ -48,7 +51,8 @@ func NewUserHandler(management ManagementService, siteConfig SiteConfigService, 
 }
 
 type applyRequest struct {
-	Reason string `json:"reason"`
+	InviteCode string `json:"invite_code" binding:"max=32"`
+	Reason     string `json:"reason"`
 }
 
 type customDomainRequest struct {
@@ -144,12 +148,63 @@ func (h *UserHandler) ApplyProfile(c *gin.Context) {
 		ginutil.RespondBindError(c, err)
 		return
 	}
-	profile, err := h.management.ApplyUserReseller(uid, resellermodule.ResellerApplyInput{Reason: req.Reason})
+	profile, err := h.management.ApplyUserReseller(uid, resellermodule.ResellerApplyInput{Reason: req.Reason, InviteCode: req.InviteCode})
 	if err != nil {
 		respondUserManagementError(c, err, "error.save_failed")
 		return
 	}
 	response.Success(c, dto.NewResellerManagementProfileResp(profile))
+}
+
+func (h *UserHandler) Team(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	page, _ := ginutil.ParsePagination(c)
+	rows, total, err := h.management.Team(uid, page)
+	if err != nil {
+		respondUserManagementError(c, err, "error.user_fetch_failed")
+		return
+	}
+	response.SuccessWithPage(c, rows, response.BuildPagination(page, 20, total))
+}
+
+func (h *UserHandler) SupplyOrders(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	id, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	page, _ := ginutil.ParsePagination(c)
+	rows, total, err := h.management.SupplyOrders(uid, id, page)
+	if err != nil {
+		respondUserManagementError(c, err, "error.user_fetch_failed")
+		return
+	}
+	response.SuccessWithPage(c, rows, response.BuildPagination(page, 20, total))
+}
+
+func (h *UserHandler) SetChildSupply(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	id, err := ginutil.ParseParamUint(c, "id")
+	var req resellermodule.SupplyChange
+	if err != nil || c.ShouldBindJSON(&req) != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	if err := h.management.SetChildSupply(uid, id, req); err != nil {
+		respondUserManagementError(c, err, "error.save_failed")
+		return
+	}
+	response.Success(c, gin.H{"id": id})
 }
 
 // ListDomains 查询当前用户的分销域名。

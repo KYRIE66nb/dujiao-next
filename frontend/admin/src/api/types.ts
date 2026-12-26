@@ -874,6 +874,9 @@ export interface AdminResellerProfileRef {
 }
 
 export interface AdminResellerProfile {
+  parent_reseller_id?: number
+  can_recruit?: boolean
+  supply_paused?: boolean
   id: number
   user_id: number
   status: string
@@ -1056,6 +1059,7 @@ export interface AdminResellerProfileApprovePayload {
 }
 
 export interface AdminResellerProfileUpdatePayload {
+  can_recruit?: boolean
   default_markup_percent?: string
   max_markup_percent?: string
   settlement_status?: string
@@ -1146,6 +1150,7 @@ export interface AdminResellerOrderRef {
 }
 
 export interface AdminResellerLedgerEntry {
+  supply_income?: boolean
   id: number
   reseller_id: number
   order_id?: number
@@ -1180,6 +1185,8 @@ export interface AdminResellerBalanceAccount {
 }
 
 export interface AdminResellerWithdraw {
+  fee_fixed?: boolean
+  refund_hold?: boolean
   id: number
   reseller_id: number
   amount: number | string
@@ -1261,6 +1268,8 @@ export interface AdminResellerOperationsFinance {
     paid_orders: number
     gmv_paid: string
     profit_earned: string
+    supply_net: string
+    retail_net: string
     refund_deducted: string
     withdraw_paid: string
   }>

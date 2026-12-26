@@ -29,6 +29,8 @@ type AdminFinanceQueryService interface {
 // AdminWithdrawReviewService 是后台提现审核写操作所需的最小用例接口。
 // fee 仅在 action 为 pay 时生效：平台实际打款金额 = 提现金额 - 手续费。
 type AdminWithdrawReviewService interface {
+	WithdrawalPolicy() (resellermodule.WithdrawalPolicy, error)
+	SaveWithdrawalPolicy(resellermodule.WithdrawalPolicy) error
 	ReviewWithdraw(adminID, withdrawID uint, action, reason string, fee money.Amount) (*resellerdomain.WithdrawRequest, error)
 }
 
@@ -50,6 +52,32 @@ func NewAdminFinanceHandler(query AdminFinanceQueryService, reviewer AdminWithdr
 
 type reviewWithdrawRequest struct {
 	Reason string `json:"reason"`
+}
+
+func (h *AdminFinanceHandler) GetWithdrawalPolicy(c *gin.Context) {
+	p, err := h.reviewer.WithdrawalPolicy()
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.settings_fetch_failed", err)
+		return
+	}
+	response.Success(c, p)
+}
+
+func (h *AdminFinanceHandler) SaveWithdrawalPolicy(c *gin.Context) {
+	var p resellermodule.WithdrawalPolicy
+	if err := c.ShouldBindJSON(&p); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	if err := h.reviewer.SaveWithdrawalPolicy(p); err != nil {
+		if errors.Is(err, resellermodule.ErrWithdrawPolicy) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.reseller_policy_invalid", nil)
+			return
+		}
+		ginutil.RespondError(c, response.CodeInternal, "error.settings_save_failed", err)
+		return
+	}
+	h.GetWithdrawalPolicy(c)
 }
 
 // ListLedgerEntries 管理端分销账务流水列表。
@@ -182,6 +210,8 @@ func (h *AdminFinanceHandler) PayWithdraw(c *gin.Context) {
 
 func respondAdminWithdrawReviewError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, resellermodule.ErrWithdrawHold):
+		ginutil.RespondError(c, response.CodeBadRequest, "error.reseller_withdraw_hold", nil)
 	case errors.Is(err, productcontract.ErrNotFound):
 		ginutil.RespondError(c, response.CodeNotFound, "error.bad_request", nil)
 	case errors.Is(err, resellermodule.ErrWithdrawStatusInvalid):

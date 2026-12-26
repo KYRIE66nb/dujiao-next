@@ -510,6 +510,9 @@ export const adminAPI = {
     api.get('/admin/resellers/ledger-entries', { params }),
   getResellerBalanceAccounts: (params?: Record<string, unknown>) =>
     api.get('/admin/resellers/balance-accounts', { params }),
+  getResellerPolicy: () => api.get('/admin/resellers/withdrawal-policy'),
+  saveResellerPolicy: (data: { channels: string[]; minimum: string; daily_limit: number; fee_mode: string; fee: string; notice: string }) =>
+    api.put('/admin/resellers/withdrawal-policy', data),
   getResellerWithdraws: (params?: Record<string, unknown>) =>
     api.get('/admin/resellers/withdraws', { params }),
   rejectResellerWithdraw: (id: number, data: { reason?: string }) =>

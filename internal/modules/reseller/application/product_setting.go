@@ -309,8 +309,11 @@ func (s *ProductSettingService) priceSettings(profile *resellerdomain.Profile, p
 	}
 	items := make([]ProductSettingPreviewItem, 0, len(row.Product.SKUs)+1)
 	preview := func(sku *productdomain.ProductSKU, setting *resellerdomain.ProductSetting) ProductSettingPreviewItem {
-		terms := productcontract.PricesForReseller(&row.Product, sku, profile.ID)
+		terms, _ := resellercontract.SupplyTerms(profile, &row.Product, sku)
 		listed := (productSetting == nil || productSetting.IsListed) && (setting == nil || setting.IsListed)
+		if profile.ParentResellerID != 0 && !terms.Supply.IsPositive() {
+			listed = false
+		}
 		item := ProductSettingPreviewItem{BasePrice: terms.Supply, IsListed: listed, Valid: true}
 		if sku != nil {
 			item.SKUID = sku.ID
@@ -386,7 +389,8 @@ func computeProductEffectivePrices(profile *resellerdomain.Profile, product prod
 		return effective, rules, nil
 	}
 	apply := func(id uint, sku *productdomain.ProductSKU, setting *resellerdomain.ProductSetting) {
-		price, rule, err := resellercontract.Quote(profile, productSetting, setting, productcontract.PricesForReseller(&product, sku, profile.ID))
+		terms, _ := resellercontract.SupplyTerms(profile, &product, sku)
+		price, rule, err := resellercontract.Quote(profile, productSetting, setting, terms)
 		if err == nil {
 			effective[id] = price
 			rules[id] = rule.Source

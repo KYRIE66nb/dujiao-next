@@ -20,6 +20,9 @@
       </template>
     </ResellerSectionHeader>
 
+    <p v-if="profile?.parent_reseller_id" class="rounded-xl border p-4 text-sm text-muted-foreground">
+      {{ t('resellerConsole.team.parent', { id: profile.parent_reseller_id }) }} · {{ t(profile.supply_paused ? 'resellerConsole.team.paused' : 'resellerConsole.policy.childHint') }}
+    </p>
     <Alert v-if="alert" :variant="pageAlertVariant(alert.level)" :class="pageAlertToneClass(alert.level)">
       <AlertDescription>{{ alert.message }}</AlertDescription>
     </Alert>

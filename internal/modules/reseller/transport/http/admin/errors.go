@@ -13,6 +13,8 @@ import (
 
 func respondAdminManagementError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, resellercontract.ErrTeamInvalid):
+		ginutil.RespondError(c, response.CodeBadRequest, "error.reseller_team_invalid", nil)
 	case errors.Is(err, productcontract.ErrNotFound):
 		ginutil.RespondError(c, response.CodeNotFound, "error.bad_request", nil)
 	case errors.Is(err, resellercontract.ErrProfileStatusInvalid),

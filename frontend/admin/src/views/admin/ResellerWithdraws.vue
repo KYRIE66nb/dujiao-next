@@ -57,6 +57,34 @@ const payForm = reactive({
   fee: '0',
 })
 const showPayDialog = ref(false)
+const policyOpen = ref(false)
+const policyReady = ref(false)
+const savingPolicy = ref(false)
+const channels = ref('')
+const policy = reactive({ minimum: '0.00', fee_mode: 'manual', fee: '0.00', daily_limit: 0, notice: '' })
+const editPolicy = async () => {
+  policyReady.value = false
+  const { data } = await adminAPI.getResellerPolicy()
+  Object.assign(policy, data.data)
+  channels.value = data.data.channels.join('\n')
+  policyReady.value = true
+  policyOpen.value = true
+}
+const savePolicy = async () => {
+  if (!policyReady.value || savingPolicy.value) return
+  savingPolicy.value = true
+  try {
+    await adminAPI.saveResellerPolicy({
+      ...policy,
+      channels: channels.value.split(/[\n,，]/).map(s => s.trim()).filter(Boolean),
+      daily_limit: Number(policy.daily_limit),
+      minimum: String(policy.minimum),
+      fee: policy.fee_mode === 'manual' ? '0' : String(policy.fee),
+    })
+    notifySuccess(t('admin.resellerWithdraws.policy.saved'))
+    policyOpen.value = false
+  } finally { savingPolicy.value = false }
+}
 const payTarget = ref<AdminResellerWithdraw | null>(null)
 
 const payAmountNumber = computed(() => Number(payTarget.value?.amount || 0))
@@ -186,7 +214,7 @@ const rejectWithdraw = async () => {
 
 const openPayDialog = (row: AdminResellerWithdraw) => {
   payTarget.value = row
-  payForm.fee = '0'
+  payForm.fee = String(row.fee_amount || '0')
   showPayDialog.value = true
 }
 
@@ -217,6 +245,7 @@ onMounted(() => {
     <div class="space-y-6">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 class="text-2xl font-semibold">{{ t('admin.resellerWithdraws.title') }}</h1>
+        <Button size="sm" variant="outline" @click="editPolicy">{{ t('admin.resellerWithdraws.policy.title') }}</Button>
       </div>
 
       <div class="rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -314,6 +343,7 @@ onMounted(() => {
                 <span class="inline-flex rounded-full border px-2.5 py-1 text-xs" :class="statusClass(item.status)">
                   {{ statusLabel(item.status) }}
                 </span>
+                <p v-if="item.refund_hold && item.status === RESELLER_WITHDRAW_STATUS_PENDING" class="mt-1 text-xs text-destructive">{{ t('admin.resellerWithdraws.policy.hold') }}</p>
               </TableCell>
               <TableCell class="min-w-[160px] px-6 py-4 text-xs text-muted-foreground break-words">{{ item.reject_reason || '-' }}</TableCell>
               <TableCell class="min-w-[130px] px-6 py-4 text-xs text-muted-foreground">
@@ -333,7 +363,7 @@ onMounted(() => {
                   </Button>
                   <Button
                     size="sm"
-                    :disabled="operating || item.status !== RESELLER_WITHDRAW_STATUS_PENDING"
+                    :disabled="operating || item.refund_hold || item.status !== RESELLER_WITHDRAW_STATUS_PENDING"
                     @click="openPayDialog(item)"
                   >
                     {{ t('admin.resellerWithdraws.actions.pay') }}
@@ -375,6 +405,39 @@ onMounted(() => {
         </div>
       </DialogScrollContent>
     </Dialog>
+    <Dialog v-model:open="policyOpen">
+      <DialogScrollContent class="max-w-lg">
+        <DialogHeader><DialogTitle>{{ t('admin.resellerWithdraws.policy.title') }}</DialogTitle></DialogHeader>
+        <form class="space-y-4" @submit.prevent="savePolicy">
+          <p class="text-sm text-muted-foreground">{{ t('admin.resellerWithdraws.policy.hint') }}</p>
+          <div class="grid gap-2">
+            <Label for="channels">{{ t('admin.resellerWithdraws.policy.channels') }}</Label>
+            <Textarea id="channels" v-model="channels" rows="3" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="grid gap-2"><Label for="minimum">{{ t('admin.resellerWithdraws.policy.minimum') }}</Label><Input id="minimum" v-model="policy.minimum" inputmode="decimal" required /></div>
+            <div class="grid gap-2"><Label for="limit">{{ t('admin.resellerWithdraws.policy.limit') }}</Label><Input id="limit" v-model="policy.daily_limit" type="number" min="0" max="100" required /></div>
+            <div class="grid gap-2">
+              <Label>{{ t('admin.resellerWithdraws.table.fee') }}</Label>
+              <Select v-model="policy.fee_mode">
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem v-for="m in ['manual', 'fixed', 'percent']" :key="m" :value="m">{{ t('admin.resellerWithdraws.policy.' + m) }}</SelectItem></SelectContent>
+              </Select>
+            </div>
+            <div v-if="policy.fee_mode !== 'manual'" class="grid gap-2">
+              <Label for="fee">{{ t('admin.resellerWithdraws.policy.' + policy.fee_mode) }}</Label>
+              <Input id="fee" v-model="policy.fee" inputmode="decimal" required />
+            </div>
+          </div>
+          <div class="grid gap-2">
+            <Label for="notice">{{ t('admin.resellerWithdraws.policy.notice') }}</Label>
+            <Textarea id="notice" v-model="policy.notice" rows="3" maxlength="500" />
+          </div>
+          <div class="flex justify-end gap-2"><Button type="button" variant="outline" @click="policyOpen = false">{{ t('admin.common.cancel') }}</Button><Button :disabled="savingPolicy">{{ t('admin.common.save') }}</Button></div>
+        </form>
+      </DialogScrollContent>
+    </Dialog>
+
     <Dialog v-model:open="showPayDialog">
       <DialogScrollContent class="w-[calc(100vw-1rem)] max-w-md p-4 sm:p-6">
         <DialogHeader>
@@ -382,8 +445,8 @@ onMounted(() => {
         </DialogHeader>
         <div class="space-y-4">
           <div class="grid gap-2">
-            <Label>{{ t('admin.resellerWithdraws.actions.feeLabel') }}</Label>
-            <Input v-model="payForm.fee" type="number" inputmode="decimal" min="0" step="0.01" />
+            <Label>{{ t(payTarget?.fee_fixed ? 'admin.resellerWithdraws.table.fee' : 'admin.resellerWithdraws.actions.feeLabel') }}</Label>
+            <Input v-model="payForm.fee" :disabled="payTarget?.fee_fixed" type="number" inputmode="decimal" min="0" step="0.01" />
             <p v-if="payFeeInvalid" class="text-xs text-destructive">{{ t('admin.resellerWithdraws.actions.feeInvalid') }}</p>
           </div>
           <div class="flex items-center justify-between text-sm">

@@ -12,6 +12,11 @@ import type {
 
 export const resellerAPI = {
     managementProfile: () => userApi.get('/reseller/profile'),
+    team: (page = 1) => userApi.get('/reseller/team', { params: { page } }),
+    supplyOrders: (id: number, page = 1) => userApi.get(`/reseller/team/${id}/orders`, { params: { page } }),
+    setSupply: (id: number, data: { paused: boolean } | { product_id: number; sku_id: number; price: string }) =>
+        userApi.put(`/reseller/team/${id}/supply`, data),
+    withdrawalPolicy: () => userApi.get('/reseller/withdrawal-policy'),
     updateOrderEmail: (enabled: boolean) => userApi.put('/reseller/profile/order-email', { enabled }),
     updateDefaultMarkup: (data: ResellerDefaultMarkupPayload) => userApi.put('/reseller/profile/default-markup', data),
     apply: (data: ResellerApplyPayload) => userApi.post('/reseller/apply', data),

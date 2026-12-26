@@ -17,6 +17,10 @@ type OrderSnapshot struct {
 	Domain              string       `gorm:"type:varchar(255);not null;index" json:"domain"`
 	Currency            string       `gorm:"type:varchar(16);not null" json:"currency"`
 	ResellerUserID      uint         `gorm:"not null;index" json:"reseller_user_id"`
+	ParentResellerID    uint         `gorm:"not null;default:0;index" json:"-"`
+	ParentUserID        uint         `gorm:"not null;default:0" json:"-"`
+	ParentBaseAmount    money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"-"`
+	ParentProfitAmount  money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"-"`
 	BuyerUserID         uint         `gorm:"not null;default:0;index" json:"buyer_user_id"`
 	BaseAmount          money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"base_amount"`
 	ResellerAmount      money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"reseller_amount"`

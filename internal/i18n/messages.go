@@ -16,6 +16,10 @@ const (
 
 var messages = map[string]map[string]string{
 	LocaleZH: {
+		"error.reseller_team_invalid":                    "邀请码无效、上级未获授权或无权操作该店铺。",
+		"error.reseller_withdraw_policy":                 "请检查分销提现渠道、最低金额、每日次数与手续费。",
+		"error.reseller_withdraw_hold":                   "关联订单已退款、账户被冻结或余额不足，请先核对并驳回异常申请。",
+		"error.reseller_policy_invalid":                  "请检查渠道、最低金额、每日限次及手续费，百分比必须小于 100。",
 		"email.reseller_paid_subject":                    "分销订单已支付｜{{order_no}}",
 		"email.reseller_refund_subject":                  "分销订单退款扣减｜{{order_no}}",
 		"email.reseller_paid":                            "店铺：{{domain}}\n订单号：{{order_no}}\n成交金额：{{amount}} {{currency}}\n供货金额：{{base_amount}} {{currency}}\n本单收益：+{{profit_amount}} {{currency}}\n预计可用时间：{{available_at}}\n\n可在分销中心 → 店铺设置中关闭订单邮件通知。",
@@ -422,6 +426,10 @@ var messages = map[string]map[string]string{
 		"error.invalid_product_status":              "无效的商品状态参数",
 	},
 	LocaleTW: {
+		"error.reseller_team_invalid":                    "邀請碼無效、上級未獲授權或無權操作該店鋪。",
+		"error.reseller_withdraw_policy":                 "請檢查分銷提現渠道、最低金額、每日次數與手續費。",
+		"error.reseller_withdraw_hold":                   "關聯訂單已退款、帳戶已凍結或餘額不足，請先核對並駁回異常申請。",
+		"error.reseller_policy_invalid":                  "請檢查渠道、最低金額、每日限次與手續費，百分比必須小於 100。",
 		"email.reseller_paid_subject":                    "分銷訂單已付款｜{{order_no}}",
 		"email.reseller_refund_subject":                  "分銷訂單退款扣減｜{{order_no}}",
 		"email.reseller_paid":                            "店鋪：{{domain}}\n訂單編號：{{order_no}}\n成交金額：{{amount}} {{currency}}\n供貨金額：{{base_amount}} {{currency}}\n本單收益：+{{profit_amount}} {{currency}}\n預計可用時間：{{available_at}}\n\n可在分銷中心 → 店鋪設定中關閉訂單郵件通知。",
@@ -828,6 +836,10 @@ var messages = map[string]map[string]string{
 		"error.invalid_product_status":              "無效的商品狀態參數",
 	},
 	LocaleEN: {
+		"error.reseller_team_invalid":                    "Invalid invitation, unauthorized supplier or inaccessible store.",
+		"error.reseller_withdraw_policy":                 "Check withdrawal channels, minimum, daily limit and fee.",
+		"error.reseller_withdraw_hold":                   "A linked order was refunded or this account has a hold or a shortfall. Review the request before rejecting it.",
+		"error.reseller_policy_invalid":                  "Check the channels, minimum, daily limit and fee. Percentages must be below 100.",
 		"email.reseller_paid_subject":                    "Reseller order paid | {{order_no}}",
 		"email.reseller_refund_subject":                  "Reseller refund deduction | {{order_no}}",
 		"email.reseller_paid":                            "Store: {{domain}}\nOrder: {{order_no}}\nSale: {{amount}} {{currency}}\nSupply cost: {{base_amount}} {{currency}}\nEarnings: +{{profit_amount}} {{currency}}\nExpected availability: {{available_at}}\n\nTurn off order emails in Reseller Center → Store settings.",

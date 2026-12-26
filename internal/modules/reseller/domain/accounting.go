@@ -25,6 +25,7 @@ type LedgerEntry struct {
 	EmailNextAt       *time.Time   `gorm:"index" json:"-"`
 	EmailAttempts     int          `gorm:"not null;default:0" json:"-"`
 	EmailSentAt       *time.Time   `json:"-"`
+	SupplyIncome      bool         `gorm:"not null;default:false" json:"supply_income"`
 	WithdrawRequestID *uint        `gorm:"index" json:"withdraw_request_id,omitempty"`
 	Remark            string       `gorm:"type:text" json:"remark,omitempty"`
 	CreatedAt         time.Time    `gorm:"index" json:"created_at"`
@@ -43,6 +44,8 @@ type WithdrawRequest struct {
 	ResellerID   uint         `gorm:"not null;index" json:"reseller_id"`
 	Amount       money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"amount"`
 	FeeAmount    money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"fee_amount"`
+	FeeFixed     bool         `gorm:"not null;default:false" json:"fee_fixed"`
+	RefundHold   bool         `gorm:"not null;default:false" json:"refund_hold"`
 	Currency     string       `gorm:"type:varchar(16);not null;index" json:"currency"`
 	Channel      string       `gorm:"type:varchar(64);not null" json:"channel"`
 	Account      string       `gorm:"type:varchar(255);not null" json:"account"`

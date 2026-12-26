@@ -63,6 +63,7 @@ type profileReasonRequest struct {
 }
 
 type profileUpdateRequest struct {
+	CanRecruit           *bool  `json:"can_recruit"`
 	DefaultMarkupPercent string `json:"default_markup_percent"`
 	MaxMarkupPercent     string `json:"max_markup_percent"`
 	SettlementStatus     string `json:"settlement_status"`
@@ -78,7 +79,9 @@ type systemDomainRequest struct {
 func (h *AdminManagementHandler) ListProfiles(c *gin.Context) {
 	page, pageSize := ginutil.ParsePagination(c)
 	userID, _ := ginutil.ParseQueryUint(c.Query("user_id"), false)
+	parentID, _ := ginutil.ParseQueryUint(c.Query("parent_reseller_id"), false)
 	rows, total, err := h.directory.ListProfiles(resellercontract.ProfileListFilter{
+		ParentResellerID: parentID,
 		Page:             page,
 		PageSize:         pageSize,
 		UserID:           userID,
@@ -193,6 +196,7 @@ func (h *AdminManagementHandler) UpdateProfile(c *gin.Context) {
 		return
 	}
 	row, err := h.management.UpdateProfileOperationalConfig(adminID, id, resellermodule.ResellerProfileUpdateInput{
+		CanRecruit:           req.CanRecruit,
 		DefaultMarkupPercent: defaultMarkup,
 		MaxMarkupPercent:     maxMarkup,
 		SettlementStatus:     req.SettlementStatus,
@@ -208,6 +212,7 @@ func (h *AdminManagementHandler) UpdateProfile(c *gin.Context) {
 		"default_markup_percent": row.DefaultMarkupPercent.String(),
 		"max_markup_percent":     row.MaxMarkupPercent.String(),
 		"settlement_status":      row.SettlementStatus,
+		"can_recruit":            row.CanRecruit,
 		"reason":                 strings.TrimSpace(req.Reason),
 	})
 	response.Success(c, dto.NewAdminResellerProfileResp(row))

@@ -55,11 +55,36 @@ func (s *AccountingLedgerService) PostOrderProfit(store resellercontract.Account
 	if !snapshot.ProfitEligible {
 		return nil
 	}
+	now := time.Now()
+	return forEachPayee(snapshot, func(payee *resellerdomain.OrderSnapshot, suffix string) error {
+		return s.postPayeeProfit(store, order, payment, payee, suffix, now)
+	})
+}
+
+// 直属店沿用旧幂等键；上级独立记账，历史归属只取下单快照。
+func forEachPayee(snapshot *resellerdomain.OrderSnapshot, post func(*resellerdomain.OrderSnapshot, string) error) error {
+	if snapshot.ParentResellerID != 0 {
+		if snapshot.ParentResellerID == snapshot.ResellerID || snapshot.ParentUserID == 0 || snapshot.ParentProfitAmount.Decimal.IsNegative() ||
+			!snapshot.ParentBaseAmount.Decimal.Add(snapshot.ParentProfitAmount.Decimal).Equal(snapshot.BaseAmount.Decimal) ||
+			!snapshot.BaseAmount.Decimal.Add(snapshot.ProfitAmount.Decimal).Equal(snapshot.ResellerAmount.Decimal) || snapshot.ProfitAmount.Decimal.IsNegative() {
+			return resellercontract.ErrLedgerInvalidSnapshot
+		}
+		parent := *snapshot
+		parent.ResellerID = snapshot.ParentResellerID
+		parent.ResellerUserID = snapshot.ParentUserID
+		parent.ProfitAmount = snapshot.ParentProfitAmount
+		if err := post(&parent, fmt.Sprintf(":supplier:%d", parent.ResellerID)); err != nil {
+			return err
+		}
+	}
+	return post(snapshot, "")
+}
+
+func (s *AccountingLedgerService) postPayeeProfit(store resellercontract.AccountingLedgerStore, order *orderdomain.Order, payment *paymentdomain.Payment, snapshot *resellerdomain.OrderSnapshot, suffix string, now time.Time) error {
 	profit := snapshot.ProfitAmount.Decimal.Round(2)
 	if profit.LessThanOrEqual(decimal.Zero) {
 		return nil
 	}
-	now := time.Now()
 	availableAt := now.AddDate(0, 0, s.confirmDays)
 	orderID := order.ID
 	metadata := jsonmap.JSON{
@@ -82,7 +107,8 @@ func (s *AccountingLedgerService) PostOrderProfit(store resellercontract.Account
 		Type:           resellerdomain.LedgerTypeOrderProfit,
 		Amount:         money.FromDecimal(profit),
 		Currency:       strings.TrimSpace(snapshot.Currency),
-		IdempotencyKey: fmt.Sprintf("order_profit:%d", order.ID),
+		IdempotencyKey: fmt.Sprintf("order_profit:%d", order.ID) + suffix,
+		SupplyIncome:   suffix != "",
 		MetadataJSON:   metadata,
 		Status:         resellerdomain.LedgerStatusPendingConfirm,
 		AvailableAt:    &availableAt,
@@ -117,26 +143,29 @@ func (s *AccountingLedgerService) ConfirmDueLedgerEntries(now time.Time) (int64,
 	if s == nil || s.store == nil {
 		return 0, nil
 	}
-	var affected int64
-	err := s.store.WithinLedgerTransaction(func(store resellercontract.AccountingLedgerStore) error {
-		scopes, err := store.ListDueLedgerScopes(now)
-		if err != nil {
-			return err
-		}
-		marked, err := store.MarkDueLedgerEntriesAvailable(now)
-		if err != nil {
-			return err
-		}
-		affected = marked
-		for _, scope := range scopes {
-			if err := RefreshBalanceAccount(store, scope.ResellerID, scope.Currency, now); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	scopes, err := s.store.ListDueLedgerScopes(now)
 	if err != nil {
 		return 0, err
+	}
+	var affected int64
+	// 与提现、退款按相同顺序锁余额和流水，每个事务只锁一个账户。
+	for _, scope := range scopes {
+		var marked int64
+		err := s.store.WithinLedgerTransaction(func(store resellercontract.AccountingLedgerStore) error {
+			if _, err := store.GetOrCreateBalanceAccountForUpdate(scope.ResellerID, scope.Currency); err != nil {
+				return err
+			}
+			count, err := store.MarkDueLedgerEntriesAvailable(now, scope)
+			if err != nil {
+				return err
+			}
+			marked = count
+			return RefreshBalanceAccount(store, scope.ResellerID, scope.Currency, now)
+		})
+		if err != nil {
+			return affected, err
+		}
+		affected += marked
 	}
 	return affected, nil
 }

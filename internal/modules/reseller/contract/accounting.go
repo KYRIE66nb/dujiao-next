@@ -104,6 +104,15 @@ type UserWithdrawListFilter struct {
 	Status   string
 }
 
+type WithdrawalPolicy struct {
+	Channels   []string `json:"channels"`
+	Minimum    string   `json:"minimum"`
+	FeeMode    string   `json:"fee_mode"`
+	Fee        string   `json:"fee"`
+	DailyLimit int      `json:"daily_limit"`
+	Notice     string   `json:"notice"`
+}
+
 // WithdrawApplyInput 分销提现申请输入。
 type WithdrawApplyInput struct {
 	Amount   decimal.Decimal
@@ -167,6 +176,8 @@ type BalanceAccountStore interface {
 // AccountingWithdrawStore 是分销提现用例所需的持久化与事务端口。
 // WithinTransaction 不得向用例暴露具体数据库连接类型。
 type AccountingWithdrawStore interface {
+	GetProfileForUpdate(id uint) (*resellerdomain.Profile, error)
+	CountWithdrawalsSince(resellerID uint, since time.Time) (int64, error)
 	BalanceAccountStore
 	WithinWithdrawTransaction(fn func(store AccountingWithdrawStore) error) error
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
@@ -175,6 +186,8 @@ type AccountingWithdrawStore interface {
 	CreateLedgerEntryIfNotExists(entry *resellerdomain.LedgerEntry) (bool, error)
 	BatchUpdateLedgerEntries(ids []uint, updates map[string]interface{}) error
 	BatchUpdateLedgerEntriesByWithdrawID(withdrawID uint, updates map[string]interface{}) error
+	RefundedOrdersForWithdrawal(withdrawID uint) ([]uint, error)
+	CancelOffsetOrderEntries(orderID, resellerID uint, currency string) error
 	CreateWithdrawRequest(req *resellerdomain.WithdrawRequest) error
 	GetWithdrawRequestByID(id uint) (*resellerdomain.WithdrawRequest, error)
 	GetWithdrawRequestByIDForUpdate(id uint) (*resellerdomain.WithdrawRequest, error)
@@ -195,8 +208,10 @@ type AccountingLedgerStore interface {
 	GetOrderSnapshotByOrderID(orderID uint) (*resellerdomain.OrderSnapshot, error)
 	CreateLedgerEntryIfNotExists(entry *resellerdomain.LedgerEntry) (bool, error)
 	ListDueLedgerScopes(now time.Time) ([]LedgerScope, error)
-	MarkDueLedgerEntriesAvailable(now time.Time) (int64, error)
-	SumLedgerAmountByOrderAndType(orderID uint, ledgerType string) (decimal.Decimal, error)
+	MarkDueLedgerEntriesAvailable(now time.Time, scope LedgerScope) (int64, error)
+	SumPayeeRefunds(orderID, resellerID uint) (decimal.Decimal, error)
+	ChildRefundTotals(orderID uint) (map[uint]decimal.Decimal, error)
+	HoldRefundWithdrawals(orderID, resellerID uint) error
 	CancelOffsetOrderEntries(orderID, resellerID uint, currency string) error
 	GetLedgerEntryByIdempotencyKey(key string) (*resellerdomain.LedgerEntry, error)
 }

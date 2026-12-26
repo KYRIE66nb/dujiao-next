@@ -8,7 +8,6 @@ import (
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 
 	"github.com/dujiao-next/internal/logger"
-	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
@@ -63,6 +62,17 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		Items:          make([]resellercontract.OrderPricingItem, 0, len(result.Plans)),
 	}
 
+	if profile.ParentResellerID != 0 {
+		parent, err := r.repo.GetProfileByID(profile.ParentResellerID)
+		if err != nil {
+			return nil, err
+		}
+		if !validSupplier(parent, profile) {
+			return nil, ErrResellerProductNotListed
+		}
+		ctx.ParentResellerID = parent.ID
+		ctx.ParentUserID = parent.UserID
+	}
 	for i := range result.Plans {
 		plan := &result.Plans[i]
 		if plan == nil || plan.Product == nil || plan.SKU == nil {
@@ -77,7 +87,10 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 			return nil, ErrResellerProductNotListed
 		}
 
-		terms := productcontract.PricesForReseller(plan.Product, plan.SKU, profile.ID)
+		terms, upstream := resellercontract.SupplyTerms(profile, plan.Product, plan.SKU)
+		if profile.ParentResellerID != 0 && !terms.Supply.IsPositive() {
+			return nil, ErrResellerProductNotListed
+		}
 		baseUnit := terms.Supply.Round(2)
 		resellerUnit, rule, err := resellercontract.Quote(profile, productSetting, skuSetting, terms)
 		if err != nil {
@@ -87,6 +100,13 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		baseTotal := baseUnit.Mul(quantity).Round(2)
 		resellerTotal := resellerUnit.Mul(quantity).Round(2)
 		profit := resellerTotal.Sub(baseTotal).Round(2)
+		parentProfit := decimal.Zero
+		if profile.ParentResellerID != 0 {
+			parentBase := upstream.Mul(quantity).Round(2)
+			parentProfit = baseTotal.Sub(parentBase)
+			ctx.ParentBaseAmount = ctx.ParentBaseAmount.Add(parentBase)
+			ctx.ParentProfitAmount = ctx.ParentProfitAmount.Add(parentProfit)
+		}
 
 		zeroMoney := money.FromDecimal(decimal.Zero)
 		plan.TotalAmount = resellerTotal
@@ -115,10 +135,10 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 			ResellerUnitAmount:  resellerUnit,
 			BaseTotalAmount:     baseTotal,
 			ResellerTotalAmount: resellerTotal,
-			ProfitAmount:        profit,
-			PricingMode:         rule.Mode,
-			RuleSource:          rule.Source,
-			SettingID:           rule.SettingID,
+			ProfitAmount:        profit, ParentProfitAmount: parentProfit,
+			PricingMode: rule.Mode,
+			RuleSource:  rule.Source,
+			SettingID:   rule.SettingID,
 		})
 	}
 
@@ -140,7 +160,7 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		return nil, err
 	}
 	if ctx.ProfitEligible {
-		ctx.EffectiveProfit = ctx.ProfitAmount
+		ctx.EffectiveProfit = ctx.ProfitAmount.Add(ctx.ParentProfitAmount)
 	} else {
 		ctx.EffectiveProfit = decimal.Zero
 	}
@@ -159,6 +179,15 @@ func (r *ResellerPricingResolver) LoadDisplayPricingBatch(tenant resellercontrac
 	profile, err := r.loadActiveProfile(*tenant.ResellerID)
 	if err != nil {
 		return nil, err
+	}
+	if profile.ParentResellerID != 0 {
+		parent, err := r.repo.GetProfileByID(profile.ParentResellerID)
+		if err != nil {
+			return nil, err
+		}
+		if !validSupplier(parent, profile) {
+			profile.SupplyPaused = true
+		}
 	}
 	productIDs, skuIDs := collectProductIDs(products)
 	settings, err := r.repo.ListProductSettingsForPricing(*tenant.ResellerID, productIDs, skuIDs)
@@ -204,7 +233,12 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 			result.HiddenSKUIDs[sku.ID] = true
 			continue
 		}
-		price, _, err := resellercontract.Quote(batch.Profile, productSetting, skuSetting, productcontract.PricesForReseller(product, &sku, batch.Profile.ID))
+		terms, _ := resellercontract.SupplyTerms(batch.Profile, product, &sku)
+		price, _, err := resellercontract.Quote(batch.Profile, productSetting, skuSetting, terms)
+		if batch.Profile.ParentResellerID != 0 && !terms.Supply.IsPositive() {
+			result.HiddenSKUIDs[sku.ID] = true
+			continue
+		}
 		if err != nil {
 			// 定价配置可能在保存后因基准价/成本价/上限调整而失效；
 			// 展示路径不应整单失败，仅隐藏该 SKU 并记录告警，便于运营发现需修正的脏配置。
@@ -226,7 +260,8 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 		}
 	}
 	if len(product.SKUs) == 0 {
-		price, _, err := resellercontract.Quote(batch.Profile, productSetting, nil, productcontract.PricesForReseller(product, nil, batch.Profile.ID))
+		terms, _ := resellercontract.SupplyTerms(batch.Profile, product, nil)
+		price, _, err := resellercontract.Quote(batch.Profile, productSetting, nil, terms)
 		if err != nil {
 			logger.Warnw("reseller_display_price_product_hidden",
 				"reseller_id", batch.Profile.ID,
@@ -239,6 +274,10 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 		result.DisplayPrice = money.FromDecimal(price)
 	}
 	return result, nil
+}
+
+func validSupplier(parent, child *resellerdomain.Profile) bool {
+	return parent != nil && parent.ID == child.ParentResellerID && parent.UserID != child.UserID && parent.ParentResellerID == 0 && parent.Status == resellerdomain.ProfileStatusActive && parent.CanRecruit && !child.SupplyPaused
 }
 
 func (r *ResellerPricingResolver) loadActiveProfile(resellerID uint) (*resellerdomain.Profile, error) {
@@ -263,6 +302,17 @@ func (r *ResellerPricingResolver) applySelfDealingRisk(ctx *resellercontract.Ord
 			return err
 		}
 		relatedMatch = matched
+	}
+	if ctx.ParentResellerID != 0 && ctx.BuyerUserID != 0 {
+		if ctx.BuyerUserID == ctx.ParentUserID {
+			relatedMatch = true
+		} else if !relatedMatch {
+			matched, err := r.repo.IsActiveRelatedAccount(ctx.ParentResellerID, ctx.BuyerUserID)
+			if err != nil {
+				return err
+			}
+			relatedMatch = matched
+		}
 	}
 	resellercontract.ApplySelfDealingRisk(ctx, profile, relatedMatch)
 	return nil

@@ -559,7 +559,7 @@ func (s *OrderService) createOrder(input orderCreateParams) (*orderdomain.Order,
 			plan := result.Plans[idx]
 			childProfit := decimal.Zero
 			if pricingCtx != nil && idx < len(pricingCtx.Items) && pricingCtx.ProfitEligible {
-				childProfit = pricingCtx.Items[idx].ProfitAmount
+				childProfit = pricingCtx.Items[idx].ProfitAmount.Add(pricingCtx.Items[idx].ParentProfitAmount)
 			}
 			childOrder := &orderdomain.Order{
 				OrderNo:                 buildChildOrderNo(order.OrderNo, idx+1),

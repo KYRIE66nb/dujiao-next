@@ -279,6 +279,7 @@ func (r *Store) scanPeriodCurrencyRows(startAt, endAt time.Time) ([]resellercont
 	}
 
 	type ledgerCurrencyScan struct {
+		SupplyNet      decimal.Decimal
 		Currency       string
 		ProfitEarned   decimal.Decimal
 		RefundDeducted decimal.Decimal
@@ -287,6 +288,7 @@ func (r *Store) scanPeriodCurrencyRows(startAt, endAt time.Time) ([]resellercont
 	if err := r.db.Model(&resellerdomain.LedgerEntry{}).
 		Select(`
 			currency,
+			COALESCE(SUM(CASE WHEN supply_income AND type IN ('order_profit','refund_deduct') THEN amount ELSE 0 END),0) AS supply_net,
 			COALESCE(SUM(CASE WHEN type = ? THEN amount ELSE 0 END), 0) AS profit_earned,
 			ABS(COALESCE(SUM(CASE WHEN type = ? THEN amount ELSE 0 END), 0)) AS refund_deducted
 		`, resellerdomain.LedgerTypeOrderProfit, resellerdomain.LedgerTypeRefundDeduct).
@@ -299,6 +301,8 @@ func (r *Store) scanPeriodCurrencyRows(startAt, endAt time.Time) ([]resellercont
 		target := resellerOperationsPeriodCurrencyTarget(rowsByCurrency, row.Currency)
 		target.ProfitEarned = row.ProfitEarned.Round(2)
 		target.RefundDeducted = row.RefundDeducted.Round(2)
+		target.SupplyNet = row.SupplyNet.Round(2)
+		target.RetailNet = target.ProfitEarned.Sub(target.RefundDeducted).Sub(target.SupplyNet)
 	}
 
 	type withdrawCurrencyScan struct {

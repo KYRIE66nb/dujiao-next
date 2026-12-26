@@ -62,6 +62,7 @@
               <span class="inline-flex items-center gap-2">
                 <component :is="typeIcon(item.type)" class="h-4 w-4 text-muted-foreground" />
                 {{ ledgerTypeLabel(item.type) }}
+                <span v-if="item.supply_income" class="text-muted-foreground">{{ t('resellerConsole.team.supply') }}</span>
               </span>
             </TableCell>
             <TableCell class="px-4 py-3 text-right tabular-nums text-xs font-semibold" :class="amountClass(item)">{{ amountDisplay(item) }}</TableCell>
@@ -79,6 +80,7 @@
             <span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
               <component :is="typeIcon(item.type)" class="h-4 w-4 text-muted-foreground" />
               {{ ledgerTypeLabel(item.type) }}
+              <span v-if="item.supply_income" class="text-muted-foreground">{{ t('resellerConsole.team.supply') }}</span>
             </span>
             <span class="tabular-nums text-sm font-bold" :class="amountClass(item)">{{ amountDisplay(item) }}</span>
           </template>

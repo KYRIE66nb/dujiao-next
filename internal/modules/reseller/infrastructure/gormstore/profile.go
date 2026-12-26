@@ -11,6 +11,7 @@ import (
 	"github.com/dujiao-next/internal/shared/money"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // CreateProfile 创建分销商资料。
@@ -61,6 +62,28 @@ func (r *Store) GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	return &profile, nil
 }
 
+func (r *Store) GetProfileForUpdate(id uint) (*resellerdomain.Profile, error) {
+	var p resellerdomain.Profile
+	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted_at IS NULL", id).First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &p, err
+}
+
+func (r *Store) GetProfileByInviteCode(code string) (*resellerdomain.Profile, error) {
+	var p resellerdomain.Profile
+	err := r.db.Where("invite_code = ? AND deleted_at IS NULL", code).First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &p, err
+}
+
+func (r *Store) SaveChildSupply(profile *resellerdomain.Profile) error {
+	return r.db.Model(profile).Select("SupplyPrices", "SupplyPaused", "UpdatedAt").Updates(profile).Error
+}
+
 // UpdateProfile 更新分销商资料。
 func (r *Store) UpdateProfile(profile *resellerdomain.Profile) error {
 	if profile == nil || profile.ID == 0 {
@@ -68,7 +91,7 @@ func (r *Store) UpdateProfile(profile *resellerdomain.Profile) error {
 	}
 	return r.db.Model(&resellerdomain.Profile{}).
 		Where("id = ? AND deleted_at IS NULL", profile.ID).
-		Select("*").Omit("OrderEmailDisabled", "OrderEmailEnabledAt").
+		Select("*").Omit("OrderEmailDisabled", "OrderEmailEnabledAt", "SupplyPrices", "SupplyPaused", "User").
 		Updates(profile).Error
 }
 
@@ -101,6 +124,9 @@ func (r *Store) ListProfiles(filter resellercontract.ProfileListFilter) ([]resel
 		Where("reseller_profiles.deleted_at IS NULL")
 	if filter.UserID > 0 {
 		query = query.Where("reseller_profiles.user_id = ?", filter.UserID)
+	}
+	if filter.ParentResellerID != 0 {
+		query = query.Where("reseller_profiles.parent_reseller_id = ?", filter.ParentResellerID)
 	}
 	if status := strings.TrimSpace(filter.Status); status != "" {
 		query = query.Where("reseller_profiles.status = ?", status)

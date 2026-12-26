@@ -292,6 +292,43 @@ func TestPreviewOrderResellerUsesResellerFacingTotals(t *testing.T) {
 	}
 }
 
+func TestSecondTierRequiresSupplyAndSnapshotsBothSpreads(t *testing.T) {
+	f := newOrderResellerSnapshotFixture(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := userdomain.User{Email: "parent@example.test", PasswordHash: "hash"}
+	must(f.db.Create(&owner).Error)
+	parent := resellerdomain.Profile{UserID: owner.ID, Status: "active", CanRecruit: true}
+	must(f.db.Create(&parent).Error)
+	f.profile.ParentResellerID = parent.ID
+	must(f.db.Save(&f.profile).Error)
+	if _, err := f.svc.PreviewOrder(f.createInput(f.buyer.ID)); err == nil {
+		t.Fatal("unpriced child sale")
+	}
+	f.profile.SupplyPrices = map[string]string{resellercontract.SupplyKey(f.product.ID, 0): "120", resellercontract.SupplyKey(f.product.ID, f.sku.ID): "110"}
+	must(f.db.Save(&f.profile).Error)
+	order, err := f.svc.CreateOrder(f.createInput(f.buyer.ID))
+	must(err)
+	snap, err := f.resellerRepo.GetOrderSnapshotByOrderID(order.ID)
+	must(err)
+	if snap.ParentResellerID != parent.ID || snap.ParentBaseAmount.String() != "100.00" || snap.BaseAmount.String() != "110.00" || snap.ProfitAmount.String() != "20.00" || snap.ParentProfitAmount.String() != "10.00" || order.ResellerProfitAmount.String() != "30.00" {
+		t.Fatalf("snapshot %+v", snap)
+	}
+	self, err := f.svc.CreateOrder(f.createInput(owner.ID))
+	must(err)
+	if self.ResellerProfitAmount.String() != "0.00" {
+		t.Fatal("supplier self-purchase rewarded")
+	}
+	must(f.db.Model(&parent).Update("can_recruit", false).Error)
+	if _, err := f.svc.CreateOrder(f.createInput(f.buyer.ID)); err == nil {
+		t.Fatal("revoked supplier still sold")
+	}
+}
+
 func TestResellerSupplyPriceSnapshotAndMainRetail(t *testing.T) {
 	fixture := newOrderResellerSnapshotFixture(t)
 	supply, minimum := decimal.NewFromInt(85), decimal.NewFromInt(95)

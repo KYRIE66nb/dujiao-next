@@ -64,6 +64,7 @@ import {
   ShoppingBag,
   Tag,
   Upload,
+  Users,
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -74,7 +75,7 @@ import { canRenderResellerConsoleModule } from '../../utils/resellerConsole'
 
 const { t } = useI18n()
 const route = useRoute()
-const { loading: profileLoading, state: profileState, load: loadProfile } = useResellerProfile()
+const { loading: profileLoading, state: profileState, snapshot, load: loadProfile } = useResellerProfile()
 const profileReady = ref(false)
 
 type NavDef = { to: string; label: string; icon: Component }
@@ -86,6 +87,7 @@ const groupDefs: Array<{ key: string; titleKey: string; items: NavDef[] }> = [
     items: [
       { to: '/reseller', label: 'resellerConsole.nav.dashboard', icon: LayoutGrid },
       { to: '/reseller/orders', label: 'resellerConsole.nav.orders', icon: ShoppingBag },
+      { to: '/reseller/team', label: 'resellerConsole.team.title', icon: Users },
       { to: '/reseller/finance', label: 'resellerConsole.nav.finance', icon: Banknote },
       { to: '/reseller/ledger', label: 'resellerConsole.nav.ledger', icon: FileText },
       { to: '/reseller/withdraws', label: 'resellerConsole.nav.withdraws', icon: Upload },
@@ -111,7 +113,7 @@ const navGroups = computed(() =>
   groupDefs.map((group) => ({
     key: group.key,
     title: t(group.titleKey),
-    items: group.items.map((item) => ({ ...item, label: t(item.label) })),
+    items: group.items.filter(item => item.to !== '/reseller/team' || (snapshot.value?.profile?.can_recruit && snapshot.value.profile.status === 'active')).map((item) => ({ ...item, label: t(item.label) })),
   })),
 )
 

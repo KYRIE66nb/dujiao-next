@@ -53,6 +53,58 @@ func newResellerManagementServiceForTest(db *gorm.DB) *ResellerManagementService
 	})
 }
 
+func TestTeamRequiresConsentApprovalAndDirectOwnership(t *testing.T) {
+	db := openResellerManagementServiceTestDB(t)
+	s := newResellerManagementServiceForTest(db)
+	parent := seedResellerAccountingProfile(t, db)
+	child := seedResellerManagementUser(t, db, "applicant@example.test")
+	other := seedResellerAccountingProfile(t, db)
+	grant := func(id uint, v bool) (*resellerdomain.Profile, error) {
+		return s.UpdateProfileOperationalConfig(1, id, ResellerProfileUpdateInput{CanRecruit: &v})
+	}
+	if _, err := s.ApplyUserReseller(child.ID, ResellerApplyInput{InviteCode: "invalid"}); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("invalid code fell back to direct")
+	}
+	p, err := grant(parent.ID, true)
+	if err != nil || p.InviteCode == nil {
+		t.Fatal("cannot invite", err)
+	}
+	in := ResellerApplyInput{InviteCode: *p.InviteCode}
+	c, err := s.ApplyUserReseller(child.ID, in)
+	if err != nil || c.Status != "pending_review" || c.ParentResellerID != parent.ID {
+		t.Fatal("unexpected invitation", err, c)
+	}
+	if _, err = grant(parent.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ApproveProfile(t.Context(), 1, c.ID, ResellerApproveInput{}); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("revoked invitation approved")
+	}
+	if _, err = grant(parent.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ApproveProfile(t.Context(), 1, c.ID, ResellerApproveInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = grant(c.ID, true); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("third tier allowed")
+	}
+	if _, err = grant(other.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paused := true
+	if err = s.SetChildSupply(other.UserID, c.ID, resellerapplication.SupplyChange{Paused: &paused}); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("another team changed supply", err)
+	}
+	if err = s.SetChildSupply(parent.UserID, c.ID, resellerapplication.SupplyChange{Paused: &paused}); err != nil {
+		t.Fatal(err)
+	}
+	rows, total, err := s.Team(parent.UserID, 1)
+	if err != nil || total != 1 || len(rows) != 1 || !rows[0].Paused || rows[0].ID != c.ID {
+		t.Fatal("wrong team", rows, err)
+	}
+}
+
 func TestResellerManagementUpdateUserDefaultMarkup(t *testing.T) {
 	db := openResellerManagementServiceTestDB(t)
 	svc := newResellerManagementServiceForTest(db)

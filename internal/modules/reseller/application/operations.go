@@ -88,6 +88,8 @@ type OperationsFinanceResponse struct {
 }
 
 type OperationsPeriodCurrencyResponse struct {
+	SupplyNet      string `json:"supply_net"`
+	RetailNet      string `json:"retail_net"`
 	Currency       string `json:"currency"`
 	OrdersTotal    int64  `json:"orders_total"`
 	PaidOrders     int64  `json:"paid_orders"`
@@ -144,6 +146,8 @@ func (s *OperationsService) GetFinance(_ context.Context, input reportingdomain.
 	resp.PeriodCurrencyRows = make([]OperationsPeriodCurrencyResponse, 0, len(rows.PeriodCurrencyRows))
 	for _, row := range rows.PeriodCurrencyRows {
 		resp.PeriodCurrencyRows = append(resp.PeriodCurrencyRows, OperationsPeriodCurrencyResponse{
+			SupplyNet:      formatOperationsDecimal(row.SupplyNet),
+			RetailNet:      formatOperationsDecimal(row.RetailNet),
 			Currency:       normalizeOperationsCurrency(row.Currency),
 			OrdersTotal:    row.OrdersTotal,
 			PaidOrders:     row.PaidOrders,

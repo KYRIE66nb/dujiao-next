@@ -3916,6 +3916,19 @@ const messages = {
       },
       resellerWithdraws: {
         title: '分销提现审核',
+        policy: {
+          title: '提现设置',
+          hint: '仅对新申请生效。最低金额和每日次数填 0 表示不限。两级分销商均由主站审核打款。',
+          channels: '提现渠道（每行一个，留空允许自填）',
+          minimum: '最低提现金额',
+          limit: '每日限次',
+          manual: '审核时填写',
+          fixed: '固定金额',
+          percent: '百分比（%）',
+          notice: '到账说明',
+          saved: '规则已保存',
+          hold: '关联退款，暂停打款，请复核后驳回',
+        },
         empty: '暂无分销提现申请',
         filters: {
           keyword: '用户名 / 邮箱 / 分销商ID / 账号',
@@ -3964,6 +3977,16 @@ const messages = {
       },
       resellerProfiles: {
         title: '分销商审核',
+        team: {
+          parent: '上级分销商 ID',
+          child: '二级 · 上级 R#{id}',
+          view: '一级 · 查看下级',
+          direct: '一级',
+          approve: '该申请将绑定到一级分销商 R#{id}，审核后由其设置供货价。',
+          enable: '允许发展二级分销商',
+          hint: '开启后生成邀请码。关闭将使旧邀请码失效、暂停所有下级新销售，不影响历史账务。',
+          supply: '下级供货',
+        },
         empty: '暂无分销商资料',
         filters: {
           keyword: '用户名 / 邮箱 / 分销商ID',
@@ -4433,6 +4456,8 @@ const messages = {
           currency: '币种',
           gmvPaid: '已支付 GMV',
           profitEarned: '分销收益',
+          retailNet: '零售净收益',
+          supplyNet: '上级供货净收益',
           refundDeducted: '退款扣回',
           withdrawPaid: '已打款提现',
           availableBalance: '可用余额',
@@ -8760,6 +8785,19 @@ const messages = {
       },
       resellerWithdraws: {
         title: '分銷提現審核',
+        policy: {
+          title: '提現設定',
+          hint: '僅對新申請生效。最低金額和每日次數填 0 表示不限。兩級分銷商均由主站審核付款。',
+          channels: '提現渠道（每行一個，留空允許自行填寫）',
+          minimum: '最低提現金額',
+          limit: '每日限次',
+          manual: '審核時填寫',
+          fixed: '固定金額',
+          percent: '百分比（%）',
+          notice: '到帳說明',
+          saved: '規則已儲存',
+          hold: '關聯退款，暫停付款，請核對後駁回',
+        },
         empty: '暫無分銷提現申請',
         filters: {
           keyword: '用戶名 / 郵箱 / 分銷商ID / 帳號',
@@ -8808,6 +8846,16 @@ const messages = {
       },
       resellerProfiles: {
         title: '分銷商審核',
+        team: {
+          parent: '上級分銷商 ID',
+          child: '二級 · 上級 R#{id}',
+          view: '一級 · 查看下級',
+          direct: '一級',
+          approve: '此申請將綁定至一級分銷商 R#{id}，審核後由其設定供貨價。',
+          enable: '允許發展二級分銷商',
+          hint: '啟用後產生邀請碼。關閉將使舊邀請碼失效、暫停所有下級新銷售，不影響歷史帳務。',
+          supply: '下級供貨',
+        },
         empty: '暫無分銷商資料',
         filters: {
           keyword: '用戶名 / 郵箱 / 分銷商ID',
@@ -9277,6 +9325,8 @@ const messages = {
           currency: '幣種',
           gmvPaid: '已支付 GMV',
           profitEarned: '分銷收益',
+          retailNet: '零售淨收益',
+          supplyNet: '上級供貨淨收益',
           refundDeducted: '退款扣回',
           withdrawPaid: '已打款提現',
           availableBalance: '可用餘額',
@@ -13604,6 +13654,19 @@ const messages = {
       },
       resellerWithdraws: {
         title: 'Reseller Withdraw Reviews',
+        policy: {
+          title: 'Withdrawal rules',
+          hint: 'Applies to new requests only. Zero means no minimum or daily limit. The main store settles both tiers.',
+          channels: 'Channels (one per line; blank for free entry)',
+          minimum: 'Minimum withdrawal',
+          limit: 'Daily limit',
+          manual: 'Set at review',
+          fixed: 'Flat fee',
+          percent: 'Percentage (%)',
+          notice: 'Payout instructions',
+          saved: 'Rules saved',
+          hold: 'Refund on hold. Check and reject before paying.',
+        },
         empty: 'No reseller withdraw requests',
         filters: {
           keyword: 'User / Email / Reseller ID / Account',
@@ -13652,6 +13715,16 @@ const messages = {
       },
       resellerProfiles: {
         title: 'Reseller Reviews',
+        team: {
+          parent: 'Parent reseller ID',
+          child: 'Tier 2 · Parent R#{id}',
+          view: 'Tier 1 · View team',
+          direct: 'Tier 1',
+          approve: 'This application links to R#{id}, who must set supply prices after approval.',
+          enable: 'Allow tier 2 stores',
+          hint: 'Enabling creates an invitation code. Disabling invalidates it and stops new sales by all child stores. Existing orders are unaffected.',
+          supply: 'Team supply',
+        },
         empty: 'No reseller profiles',
         filters: {
           keyword: 'User / Email / Reseller ID',
@@ -14121,6 +14194,8 @@ const messages = {
           currency: 'Currency',
           gmvPaid: 'Paid GMV',
           profitEarned: 'Reseller Profit',
+          retailNet: 'Retail earnings, net',
+          supplyNet: 'Supplier earnings, net',
           refundDeducted: 'Refund Deducted',
           withdrawPaid: 'Withdraw Paid',
           availableBalance: 'Available',

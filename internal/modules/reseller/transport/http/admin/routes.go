@@ -67,6 +67,8 @@ func RegisterFinanceRoutes(admin gin.IRoutes, handler *AdminFinanceHandler) {
 	}
 	admin.GET("/resellers/ledger-entries", handler.ListLedgerEntries)
 	admin.GET("/resellers/balance-accounts", handler.ListBalanceAccounts)
+	admin.GET("/resellers/withdrawal-policy", handler.GetWithdrawalPolicy)
+	admin.PUT("/resellers/withdrawal-policy", handler.SaveWithdrawalPolicy)
 	admin.GET("/resellers/withdraws", handler.ListWithdraws)
 	admin.POST("/resellers/withdraws/:id/reject", handler.RejectWithdraw)
 	admin.POST("/resellers/withdraws/:id/pay", handler.PayWithdraw)

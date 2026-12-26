@@ -3,6 +3,8 @@ package gormstore
 import (
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"strconv"
+	"strings"
 )
 
 // ListProductSettingsForPricing 批量获取分销定价所需的商品级与 SKU 级配置。
@@ -34,6 +36,33 @@ func (r *Store) ListHiddenProductIDs(resellerID uint) ([]uint, error) {
 	}
 
 	hidden := map[uint]struct{}{}
+	var profile resellerdomain.Profile
+	if err := r.db.Select("id", "parent_reseller_id", "supply_paused", "supply_prices").Where("id=? AND deleted_at IS NULL", resellerID).Limit(1).Find(&profile).Error; err != nil {
+		return nil, err
+	}
+	if profile.ParentResellerID != 0 {
+		// 先筛出已供货商品再分页，避免空白页把可售商品挤到后面。
+		allowed := []uint{}
+		if !profile.SupplyPaused {
+			for key := range profile.SupplyPrices {
+				pid, _, ok := strings.Cut(key, ":")
+				if n, err := strconv.ParseUint(pid, 10, 64); ok && err == nil && n != 0 {
+					allowed = append(allowed, uint(n))
+				}
+			}
+		}
+		var ids []uint
+		q := r.db.Model(&productdomain.Product{}).Where("deleted_at IS NULL AND is_active=?", true)
+		if len(allowed) > 0 {
+			q = q.Where("id NOT IN ?", uniqueUintSlice(allowed))
+		}
+		if err := q.Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			hidden[id] = struct{}{}
+		}
+	}
 	var productHidden []uint
 	if err := r.db.Model(&resellerdomain.ProductSetting{}).
 		Where("reseller_id = ? AND sku_id = 0 AND is_listed = ? AND deleted_at IS NULL", resellerID, false).

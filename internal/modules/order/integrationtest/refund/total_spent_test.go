@@ -85,7 +85,7 @@ func TestFullRefundReversesOnlyUnwithdrawnResellerProfit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.LedgerEntry{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.BalanceAccount{}))
+			must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.LedgerEntry{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.BalanceAccount{}, &resellerdomain.WithdrawRequest{}))
 			store := resellerstore.New(db)
 			ledger := resellerapp.NewAccountingLedgerService(store, 1)
 			svc.SetResellerAccounting(ledger)
