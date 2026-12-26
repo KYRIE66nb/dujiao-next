@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -431,6 +432,12 @@ func (h *AdminHandler) AdminUpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	// 退款必须经过退款接口，才能在同一个事务内登记金额和扣回收益。
+	switch strings.TrimSpace(req.Status) {
+	case constants.OrderStatusRefunded, constants.OrderStatusPartiallyRefunded:
+		ginutil.RespondError(c, response.CodeBadRequest, "error.order_refund_use_form", nil)
+		return
+	}
 	order, err := h.orders.UpdateOrderStatus(orderID, req.Status)
 	if err != nil {
 		switch {

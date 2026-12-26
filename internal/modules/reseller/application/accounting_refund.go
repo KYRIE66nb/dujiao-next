@@ -117,12 +117,16 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 		return err
 	}
 	remainingProfit := profit.Sub(deductedSoFar.Abs().Round(2)).Round(2)
+	fullyRefunded := refundedBefore.Add(refundAmount).GreaterThanOrEqual(orderAmount)
 	if remainingProfit.LessThanOrEqual(decimal.Zero) {
+		// 分次退款时，按分取整可能在最后一笔之前已扣完收益。
+		if fullyRefunded {
+			return settleRefund(store, snapshot, order.ID, snapshot.Currency, true, time.Now())
+		}
 		return nil
 	}
 	ratio := refundAmount.Div(orderAmount)
 	deduct := profit.Mul(ratio).Round(2)
-	fullyRefunded := refundedBefore.Add(refundAmount).GreaterThanOrEqual(orderAmount)
 	if fullyRefunded || deduct.GreaterThan(remainingProfit) {
 		deduct = remainingProfit
 	}
@@ -210,5 +214,18 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 	if err != nil {
 		return err
 	}
-	return RefreshBalanceAccount(store, snapshot.ResellerID, entry.Currency, now)
+	return settleRefund(store, snapshot, order.ID, entry.Currency, fullyRefunded, now)
+}
+
+func settleRefund(store resellercontract.AccountingLedgerStore, snapshot *resellerdomain.OrderSnapshot, orderID uint, currency string, full bool, now time.Time) error {
+	if full {
+		// 与提现保持相同的锁顺序：先锁余额，再锁订单流水。
+		if _, err := store.GetOrCreateBalanceAccountForUpdate(snapshot.ResellerID, currency); err != nil {
+			return err
+		}
+		if err := store.CancelOffsetOrderEntries(orderID, snapshot.ResellerID, currency); err != nil {
+			return err
+		}
+	}
+	return RefreshBalanceAccount(store, snapshot.ResellerID, currency, now)
 }

@@ -44,22 +44,23 @@ func applyParentRefundChildStatusUpdates(orderStore ordercontract.Store, parentO
 
 // reserveParentRefund 子订单退款同时受父订单剩余可退金额约束，并累加到父订单已退金额。
 // 父订单退款只看父订单自身的已退金额，若子订单退款不计入父订单，就能"先退子单、再退父单"重复退款。
-func reserveParentRefund(orderStore ordercontract.Store, order *orderdomain.Order, amount decimal.Decimal, now time.Time) error {
-	if order == nil || order.ParentID == nil || *order.ParentID == 0 {
-		return nil
+// 返回扣款前的主订单快照：分销定价和利润流水只存在于主订单。
+func reserveParentRefund(orderStore ordercontract.Store, order *orderdomain.Order, amount decimal.Decimal, now time.Time) (*orderdomain.Order, error) {
+	if order.ParentID == nil || *order.ParentID == 0 {
+		return order, nil
 	}
 	parent, err := orderStore.GetByIDForUpdate(*order.ParentID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if parent == nil {
-		return ErrOrderNotFound
+		return nil, ErrOrderNotFound
 	}
 	parentRefunded := parent.RefundedAmount.Decimal.Round(2)
 	if amount.GreaterThan(parent.TotalAmount.Decimal.Sub(parentRefunded).Round(2)) {
-		return walletcontract.ErrRefundExceeded
+		return nil, walletcontract.ErrRefundExceeded
 	}
-	return orderStore.UpdateFields(parent.ID, map[string]interface{}{
+	return parent, orderStore.UpdateFields(parent.ID, map[string]interface{}{
 		"refunded_amount": money.FromDecimal(parentRefunded.Add(amount).Round(2)),
 		"updated_at":      now,
 	})

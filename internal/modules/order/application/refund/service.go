@@ -310,7 +310,8 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 			return walletcontract.ErrRefundExceeded
 		}
 		now := time.Now()
-		if err := reserveParentRefund(orders, &order, amount, now); err != nil {
+		root, err := reserveParentRefund(orders, &order, amount, now)
+		if err != nil {
 			return err
 		}
 
@@ -378,7 +379,7 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 			}
 		}
 		if s.resellerAccounting != nil {
-			if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), &order, record, refundedBefore); err != nil {
+			if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), root, record, root.RefundedAmount.Decimal); err != nil {
 				return err
 			}
 		}

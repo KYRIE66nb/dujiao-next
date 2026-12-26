@@ -204,6 +204,35 @@ func (r *Store) SumLedgerAmount(resellerID uint, currency string, statuses []str
 	return total.Round(2), nil
 }
 
+// CancelOffsetOrderEntries 仅成组取消已完全冲抵的收益和扣减。提现中或已付的流水保留原状，由负数流水追扣。
+func (r *Store) CancelOffsetOrderEntries(orderID, resellerID uint, currency string) error {
+	var rows []resellerdomain.LedgerEntry
+	if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "type", "status", "amount", "withdraw_request_id").
+		Where("order_id = ? AND reseller_id = ? AND currency = ? AND deleted_at IS NULL", orderID, resellerID, currency).
+		Where("type IN ?", []string{resellerdomain.LedgerTypeOrderProfit, resellerdomain.LedgerTypeRefundDeduct}).
+		Order("id").Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) < 2 {
+		return nil
+	}
+	ids := make([]uint, 0, len(rows))
+	net := decimal.Zero
+	for _, row := range rows {
+		if row.WithdrawRequestID != nil || (row.Status != resellerdomain.LedgerStatusPendingConfirm && row.Status != resellerdomain.LedgerStatusAvailable) {
+			return nil
+		}
+		ids = append(ids, row.ID)
+		net = net.Add(row.Amount.Decimal)
+	}
+	if !net.IsZero() {
+		return nil
+	}
+	return r.db.Model(&resellerdomain.LedgerEntry{}).Where("id IN ?", ids).
+		Updates(map[string]any{"status": resellerdomain.LedgerStatusCanceled, "available_at": nil}).Error
+}
+
 // SumLedgerAmountByOrderAndType 汇总指定订单、指定类型的流水金额（含正负号），用于退款扣减的累计上限保护。
 func (r *Store) SumLedgerAmountByOrderAndType(orderID uint, ledgerType string) (decimal.Decimal, error) {
 	ledgerType = strings.TrimSpace(ledgerType)

@@ -197,5 +197,6 @@ type AccountingLedgerStore interface {
 	ListDueLedgerScopes(now time.Time) ([]LedgerScope, error)
 	MarkDueLedgerEntriesAvailable(now time.Time) (int64, error)
 	SumLedgerAmountByOrderAndType(orderID uint, ledgerType string) (decimal.Decimal, error)
+	CancelOffsetOrderEntries(orderID, resellerID uint, currency string) error
 	GetLedgerEntryByIdempotencyKey(key string) (*resellerdomain.LedgerEntry, error)
 }

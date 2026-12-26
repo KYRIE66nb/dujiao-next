@@ -90,7 +90,8 @@ func (s *Service) AdminRefundToWallet(
 		if amount.GreaterThan(refundable) {
 			return walletcontract.ErrRefundExceeded
 		}
-		if err := reserveParentRefund(orderRepository, &order, amount, now); err != nil {
+		root, err := reserveParentRefund(orderRepository, &order, amount, now)
+		if err != nil {
 			return err
 		}
 
@@ -168,7 +169,7 @@ func (s *Service) AdminRefundToWallet(
 			return ErrRefundRecordCreateFailed
 		}
 		if s.resellerAccounting != nil {
-			if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), &order, record, refundedBefore); err != nil {
+			if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), root, record, root.RefundedAmount.Decimal); err != nil {
 				return err
 			}
 		}

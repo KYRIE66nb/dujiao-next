@@ -52,6 +52,7 @@ const handleCopyOrderNo = async (orderNo: string) => {
 }
 const statusEdits = reactive<Record<number, string>>({})
 const showDetail = ref(false)
+const refundMode = ref<'full' | 'partial' | null>(null)
 const showFulfillmentModal = ref(false)
 const selectedOrder = ref<AdminOrder | null>(null)
 const fulfillmentParentId = ref<number | null>(null)
@@ -157,6 +158,16 @@ const canUpdateStatus = (order: AdminOrder) => {
   return order.status !== 'completed' && order.status !== 'canceled' && order.status !== 'partially_refunded' && order.status !== 'refunded'
 }
 
+const selectStatus = (order: AdminOrder, status: string) => {
+  if (status === 'refunded' || status === 'partially_refunded') {
+    statusEdits[order.id] = order.status
+    refundMode.value = status === 'refunded' ? 'full' : 'partial'
+    openDetail(order)
+    return
+  }
+  statusEdits[order.id] = status
+}
+
 const updateStatus = async (order: AdminOrder) => {
   if (!canUpdateStatus(order)) return
   const status = statusEdits[order.id]
@@ -189,6 +200,7 @@ const openDetail = (order: AdminOrder) => {
 
 const openDetailById = (orderId: number) => {
   if (!orderId || orderId <= 0) return
+  refundMode.value = null
   showFulfillmentModal.value = false
   selectedOrder.value = { id: orderId } as AdminOrder
   showDetail.value = true
@@ -204,6 +216,7 @@ const openFulfillment = (order: AdminOrder, parentId?: number) => {
 const handleDetailClose = (value: boolean) => {
   showDetail.value = value
   if (!value) {
+    refundMode.value = null
     selectedOrder.value = null
   }
 }
@@ -422,7 +435,7 @@ watch(
             <TableCell class="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">{{ formatDate(order.updated_at) }}</TableCell>
             <TableCell class="min-w-[140px] px-4 py-3 sticky right-0 bg-card z-10">
               <div class="flex flex-wrap items-center justify-end gap-1.5">
-                <Select v-if="canUpdateStatus(order)" v-model="statusEdits[order.id]">
+                <Select v-if="canUpdateStatus(order)" :model-value="statusEdits[order.id]" @update:model-value="value => selectStatus(order, String(value))">
                   <SelectTrigger class="h-7 w-[130px] text-xs">
                     <SelectValue :placeholder="t('admin.orders.filterStatusAll')" />
                   </SelectTrigger>
@@ -431,11 +444,11 @@ watch(
                     <SelectItem value="paid">{{ t('order.status.paid') }}</SelectItem>
                     <SelectItem value="fulfilling">{{ t('order.status.fulfilling') }}</SelectItem>
                     <SelectItem value="partially_delivered">{{ t('order.status.partially_delivered') }}</SelectItem>
-                    <SelectItem value="partially_refunded">{{ t('order.status.partially_refunded') }}</SelectItem>
+                    <SelectItem v-if="order.paid_at" value="partially_refunded">{{ t('order.status.partially_refunded') }}</SelectItem>
                     <SelectItem value="delivered">{{ t('order.status.delivered') }}</SelectItem>
                     <SelectItem value="completed">{{ t('order.status.completed') }}</SelectItem>
                     <SelectItem v-if="order.status === 'pending_payment'" value="canceled">{{ t('order.status.canceled') }}</SelectItem>
-                    <SelectItem value="refunded">{{ t('order.status.refunded') }}</SelectItem>
+                    <SelectItem v-if="order.paid_at" value="refunded">{{ t('order.status.refunded') }}</SelectItem>
                   </SelectContent>
                 </Select>
                 <Button v-if="canUpdateStatus(order)" size="xs" variant="outline" @click="updateStatus(order)">
@@ -469,6 +482,7 @@ watch(
 
     <OrderDetailDialog
       :model-value="showDetail"
+      :refund-mode="refundMode"
       :order="selectedOrder"
       site-currency=""
       :max-refund-days="maxRefundDays"

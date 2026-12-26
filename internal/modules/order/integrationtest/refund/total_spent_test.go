@@ -16,6 +16,9 @@ import (
 	memberleveldomain "github.com/dujiao-next/internal/modules/memberlevel/domain"
 	refundapp "github.com/dujiao-next/internal/modules/order/application/refund"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	resellerapp "github.com/dujiao-next/internal/modules/reseller/application"
+	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	resellerstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 )
@@ -61,6 +64,77 @@ func setupSpentRefund(t *testing.T, totalSpent int64) (*refundapp.Service, *gorm
 		t.Fatal(err)
 	}
 	return svc, db, order
+}
+
+func TestFullRefundReversesOnlyUnwithdrawnResellerProfit(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, status string
+		child              bool
+	}{
+		{"manual pending", "manual", "pending_confirm", false},
+		{"manual child", "manual", "pending_confirm", true},
+		{"wallet child", "wallet", "available", true},
+		{"withdrawn profit stays paid", "manual", "withdrawn", false},
+		{"locked profit stays locked", "wallet", "locked", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db, root := setupSpentRefund(t, 100)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.LedgerEntry{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.BalanceAccount{}))
+			store := resellerstore.New(db)
+			ledger := resellerapp.NewAccountingLedgerService(store, 1)
+			svc.SetResellerAccounting(ledger)
+			rid := uint(17)
+			root.ResellerID = &rid
+			must(db.Save(root).Error)
+			amount := func(n int64) money.Amount { return money.FromDecimal(decimal.NewFromInt(n)) }
+			must(db.Create(&resellerdomain.OrderSnapshot{OrderID: root.ID, ResellerID: rid, ResellerUserID: 71, Domain: "store.example.test", Currency: "CNY", ResellerAmount: amount(100), BaseAmount: amount(80), ProfitAmount: amount(20), ProfitEligible: true}).Error)
+			must(db.Transaction(func(tx *gorm.DB) error { return ledger.PostOrderProfitForOrder(store.BindTx(tx), root) }))
+			updates := map[string]any{"status": tc.status}
+			if tc.status == "locked" || tc.status == "withdrawn" {
+				updates["withdraw_request_id"] = 5
+			}
+			must(db.Model(&resellerdomain.LedgerEntry{}).Where("order_id = ?", root.ID).Updates(updates).Error)
+			target := root
+			if tc.child {
+				target = createTestOrder(t, db, 1, "CHILD-REFUND", decimal.NewFromInt(100))
+				target.PaidAt, target.Status, target.ParentID = root.PaidAt, root.Status, &root.ID
+				must(db.Save(target).Error)
+			}
+			must(refundOrderForMode(svc, tc.mode, target.ID, 25))
+			var rows []resellerdomain.LedgerEntry
+			must(db.Where("order_id = ?", root.ID).Order("id").Find(&rows).Error)
+			if len(rows) != 2 || rows[0].Status != tc.status || rows[1].Amount.String() != "-5.00" || rows[1].Status == "canceled" {
+				t.Fatalf("partial refund: %+v", rows)
+			}
+			must(refundOrderForMode(svc, tc.mode, target.ID, 75))
+			if err := refundOrderForMode(svc, tc.mode, root.ID, 1); !errors.Is(err, walletcontract.ErrRefundExceeded) {
+				t.Fatalf("repeat refund: %v", err)
+			}
+			_, err := ledger.ConfirmDueLedgerEntries(time.Now().Add(48 * time.Hour))
+			must(err)
+			must(db.Where("order_id = ?", root.ID).Order("id").Find(&rows).Error)
+			if len(rows) != 3 || rows[2].Amount.String() != "-15.00" {
+				t.Fatalf("final refund: %+v", rows)
+			}
+			if tc.status == "locked" || tc.status == "withdrawn" {
+				if rows[0].Status != tc.status || rows[1].Status != "available" || rows[2].Status != "available" {
+					t.Fatalf("lost withdrawal or deduction: %+v", rows)
+				}
+			} else {
+				for _, row := range rows {
+					if row.Status != "canceled" || row.AvailableAt != nil {
+						t.Fatalf("offset profit still payable: %+v", row)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestBothOrderRefundMethodsDecreaseTotalSpent(t *testing.T) {

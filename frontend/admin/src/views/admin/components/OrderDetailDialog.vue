@@ -36,6 +36,7 @@ const props = defineProps<{
   order: AdminOrder | null
   siteCurrency: string
   maxRefundDays: number
+  refundMode?: 'full' | 'partial' | null
 }>()
 
 const emit = defineEmits<{
@@ -65,7 +66,7 @@ const manualRefundSuccess = ref('')
 const manualRefundForm = reactive({
   amount: '',
   reason: '',
-  paymentFeeRefunded: true,
+  paymentFeeRefunded: false,
 })
 const manualConfirmSubmitting = ref(false)
 const manualConfirmError = ref('')
@@ -417,12 +418,6 @@ const shouldShowRefundCard = (order: AdminOrder | null) => {
 
 const canSelectWalletRefundTab = (order: AdminOrder | null) => Boolean(order?.user_id)
 
-const defaultRefundTab = (order: AdminOrder | null): 'manual' | 'wallet' => (canSelectWalletRefundTab(order) ? 'wallet' : 'manual')
-
-const ensureRefundTabAvailable = (order: AdminOrder | null) => {
-  refundTab.value = defaultRefundTab(order)
-}
-
 const resetRefundForm = () => {
   refundForm.amount = ''
   refundForm.remark = ''
@@ -433,7 +428,7 @@ const resetRefundForm = () => {
 const resetManualRefundForm = () => {
   manualRefundForm.amount = ''
   manualRefundForm.reason = ''
-  manualRefundForm.paymentFeeRefunded = true
+  manualRefundForm.paymentFeeRefunded = false
   manualRefundError.value = ''
   manualRefundSuccess.value = ''
 }
@@ -496,28 +491,36 @@ const submitManualConfirm = async () => {
   }
 }
 
-const fetchOrderDetail = async (orderId: number) => {
+let detailRequest = 0
+const fetchOrderDetail = async (orderId: number, initial = false) => {
+  const request = ++detailRequest
   detailLoading.value = true
   detailError.value = ''
   selectedOrder.value = null
   procurementOrder.value = null
   try {
     const response = await adminAPI.getOrder(orderId)
+    if (request !== detailRequest) return
     selectedOrder.value = response.data.data
-    ensureRefundTabAvailable(selectedOrder.value)
+    if (props.refundMode) {
+      if (initial && props.refundMode === 'full' && canManualRefund(selectedOrder.value)) {
+        manualRefundForm.amount = refundableAmountValue(selectedOrder.value).toFixed(2)
+      }
+      return
+    }
     try {
       const procRes = await adminAPI.getProcurementOrders({ order_no: selectedOrder.value?.order_no, page_size: 1 })
       const procList = procRes.data.data
-      if (Array.isArray(procList) && procList.length > 0) {
+      if (request === detailRequest && Array.isArray(procList) && procList.length > 0) {
         procurementOrder.value = procList[0]
       }
     } catch {
       // silently ignore - procurement order may not exist
     }
   } catch (err: any) {
-    detailError.value = err?.message || t('admin.orders.detailFetchFailed')
+    if (request === detailRequest) detailError.value = err?.message || t('admin.orders.detailFetchFailed')
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -587,7 +590,7 @@ const submitManualRefund = async () => {
     manualRefundSuccess.value = t('admin.orders.manualRefundSuccess')
     manualRefundForm.amount = ''
     manualRefundForm.reason = ''
-    manualRefundForm.paymentFeeRefunded = true
+    manualRefundForm.paymentFeeRefunded = false
     await fetchOrderDetail(Number(selectedOrder.value.id))
     emit('refresh')
   } catch (err: any) {
@@ -612,33 +615,18 @@ const handleOpenFulfillment = (order: AdminOrder, parentId?: number) => {
   emit('openFulfillment', order, parentId)
 }
 
-// Watch for the order prop to trigger detail fetch
 watch(
-  () => props.order,
-  (newOrder) => {
-    if (newOrder && props.modelValue) {
-      refundTab.value = defaultRefundTab(newOrder)
-      resetRefundForm()
-      resetManualRefundForm()
-      resetManualConfirmForm()
-      fetchOrderDetail(newOrder.id)
+  () => props.modelValue ? props.order?.id : undefined,
+  (id) => {
+    if (!id) {
+      detailRequest++
+      return
     }
-  }
-)
-
-watch(
-  () => props.modelValue,
-  (open) => {
-    if (open && props.order) {
-      refundTab.value = defaultRefundTab(props.order)
-      resetRefundForm()
-      resetManualRefundForm()
-      resetManualConfirmForm()
-      fetchOrderDetail(props.order.id)
-    }
-    if (!open) {
-      handleClose()
-    }
+    refundTab.value = props.refundMode || !canSelectWalletRefundTab(props.order) ? 'manual' : 'wallet'
+    resetRefundForm()
+    resetManualRefundForm()
+    resetManualConfirmForm()
+    fetchOrderDetail(id, true)
   }
 )
 </script>
@@ -647,7 +635,7 @@ watch(
   <Dialog :open="modelValue" @update:open="(value) => { if (!value) handleClose() }">
     <DialogScrollContent class="w-[calc(100vw-1rem)] max-w-5xl p-4 sm:p-6">
       <DialogHeader>
-        <DialogTitle>{{ t('admin.orders.detailTitle') }}</DialogTitle>
+        <DialogTitle>{{ t(refundMode ? 'admin.orders.refundCardTitle' : 'admin.orders.detailTitle') }}</DialogTitle>
       </DialogHeader>
       <div class="space-y-6">
         <div v-if="detailLoading" class="h-32 rounded-lg border border-border bg-muted/40 animate-pulse"></div>
@@ -655,6 +643,11 @@ watch(
           {{ detailError }}
         </div>
         <div v-else-if="selectedOrder" class="space-y-6">
+          <div v-if="refundMode" class="space-y-1">
+            <p class="break-all font-mono text-sm">#{{ selectedOrder.id }} · {{ selectedOrder.order_no }}</p>
+            <p v-if="!shouldShowRefundCard(selectedOrder)" class="text-sm text-destructive">{{ t('admin.orders.refundUnavailable') }}</p>
+          </div>
+          <template v-else>
           <div class="grid grid-cols-1 gap-4 text-sm md:grid-cols-2 [&>*]:min-w-0">
             <Card class="min-w-0 rounded-lg border-border bg-background shadow-none">
               <CardContent class="p-3">
@@ -1214,8 +1207,9 @@ watch(
             </div>
           </div>
 
+          </template>
           <div v-if="shouldShowRefundCard(selectedOrder)" class="rounded-xl border border-border bg-muted/20 p-4">
-            <h3 class="text-sm font-semibold text-foreground mb-3">{{ t('admin.orders.refundCardTitle') }}</h3>
+            <h3 v-if="!refundMode" class="text-sm font-semibold text-foreground mb-3">{{ t('admin.orders.refundCardTitle') }}</h3>
             <div class="mb-3 text-xs text-muted-foreground">
               {{ t('admin.orders.refundableAmount') }}：{{ refundableAmountDisplay(selectedOrder) }}
             </div>
@@ -1269,6 +1263,7 @@ watch(
               class="space-y-3"
               @submit.prevent="submitManualRefund"
             >
+              <p class="text-sm text-muted-foreground">{{ t('admin.orders.manualRefundTitle') }}</p>
               <div class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
                 <Input
                   class="min-w-0"
