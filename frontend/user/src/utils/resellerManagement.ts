@@ -1,3 +1,5 @@
+import type { TeamReviewAction } from '../api/reseller'
+
 type ResellerManagementProfile = {
   status?: string
 }
@@ -18,6 +20,13 @@ const RESELLER_PROFILE_STATUS_PENDING_REVIEW = 'pending_review'
 const RESELLER_PROFILE_STATUS_ACTIVE = 'active'
 const RESELLER_PROFILE_STATUS_REJECTED = 'rejected'
 const RESELLER_PROFILE_STATUS_DISABLED = 'disabled'
+
+export function teamReviewActions(child: { status: string; can_restore: boolean }): TeamReviewAction[] {
+  if (child.status === RESELLER_PROFILE_STATUS_PENDING_REVIEW) return ['approve', 'reject']
+  if (child.status === RESELLER_PROFILE_STATUS_ACTIVE) return ['disable']
+  if (child.status === RESELLER_PROFILE_STATUS_DISABLED && child.can_restore) return ['restore']
+  return []
+}
 
 const RESELLER_DOMAIN_STATUS_PENDING_REVIEW = 'pending_review'
 const RESELLER_DOMAIN_STATUS_ACTIVE = 'active'

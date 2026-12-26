@@ -29,13 +29,17 @@ import (
 	notificationcontract "github.com/dujiao-next/internal/modules/notification/contract"
 )
 
+func siteAuth(ctx context.Context, auth *userauthapp.Service) *userauthapp.Service {
+	return auth.ForSite(resellercontract.RequestResellerID(ctx), resellercontract.RequestAccountSiteID(ctx))
+}
+
 // userProfileTransportAdapter 将用户认证服务适配为用户资料 transport 端口。
 type userProfileTransportAdapter struct {
 	service *userauthapp.Service
 }
 
-func (a userProfileTransportAdapter) GetUserByID(id uint) (*userdomain.User, error) {
-	user, err := a.service.GetUserByID(id)
+func (a userProfileTransportAdapter) GetUserByID(ctx context.Context, id uint) (*userdomain.User, error) {
+	user, err := siteAuth(ctx, a.service).GetUserByID(id)
 	return user, mapUserAuthTransportError(err)
 }
 
@@ -49,8 +53,8 @@ func (a userProfileTransportAdapter) ResolvePasswordChangeMode(user *userdomain.
 	return mode, mapUserAuthTransportError(err)
 }
 
-func (a userProfileTransportAdapter) UpdateProfile(userID uint, nickname, locale *string) (*userdomain.User, error) {
-	user, err := a.service.UpdateProfile(userID, nickname, locale)
+func (a userProfileTransportAdapter) UpdateProfile(ctx context.Context, userID uint, nickname, locale *string) (*userdomain.User, error) {
+	user, err := siteAuth(ctx, a.service).UpdateProfile(userID, nickname, locale)
 	return user, mapUserAuthTransportError(err)
 }
 
@@ -60,11 +64,11 @@ type userEmailTransportAdapter struct {
 }
 
 func (a userEmailTransportAdapter) SendChangeEmailCode(ctx context.Context, userID uint, kind, newEmail, locale string) error {
-	return mapUserAuthTransportError(a.service.SendChangeEmailCode(ctx, userID, kind, newEmail, locale))
+	return mapUserAuthTransportError(siteAuth(ctx, a.service).SendChangeEmailCode(ctx, userID, kind, newEmail, locale))
 }
 
-func (a userEmailTransportAdapter) ChangeEmail(userID uint, newEmail, oldCode, newCode string) (*userdomain.User, error) {
-	user, err := a.service.ChangeEmail(userID, newEmail, oldCode, newCode)
+func (a userEmailTransportAdapter) ChangeEmail(ctx context.Context, userID uint, newEmail, oldCode, newCode string) (*userdomain.User, error) {
+	user, err := siteAuth(ctx, a.service).ChangeEmail(userID, newEmail, oldCode, newCode)
 	return user, mapUserAuthTransportError(err)
 }
 
@@ -88,12 +92,12 @@ func (a userPasswordTransportAdapter) GetEmailVerificationEnabled(defaultValue b
 	return a.settings.GetEmailVerificationEnabled(defaultValue)
 }
 
-func (a userPasswordTransportAdapter) ResetPassword(email, code, newPassword string) error {
-	return mapUserAuthTransportError(a.auth.ResetPassword(email, code, newPassword))
+func (a userPasswordTransportAdapter) ResetPassword(ctx context.Context, email, code, newPassword string) error {
+	return mapUserAuthTransportError(siteAuth(ctx, a.auth).ResetPassword(email, code, newPassword))
 }
 
-func (a userPasswordTransportAdapter) ChangePassword(userID uint, oldPassword, newPassword string) error {
-	return mapUserAuthTransportError(a.auth.ChangePassword(userID, oldPassword, newPassword))
+func (a userPasswordTransportAdapter) ChangePassword(ctx context.Context, userID uint, oldPassword, newPassword string) error {
+	return mapUserAuthTransportError(siteAuth(ctx, a.auth).ChangePassword(userID, oldPassword, newPassword))
 }
 
 // userVerifyTransportAdapter 将用户认证/设置服务适配为验证码发送端口。
@@ -111,7 +115,7 @@ func (a userVerifyTransportAdapter) GetRegistrationEnabled(defaultValue bool) (b
 }
 
 func (a userVerifyTransportAdapter) SendVerifyCode(ctx context.Context, email, purpose, locale, inviteCode string) error {
-	return mapUserAuthTransportError(a.auth.SendVerifyCode(ctx, email, purpose, locale, inviteCode))
+	return mapUserAuthTransportError(siteAuth(ctx, a.auth).SendVerifyCode(ctx, email, purpose, locale, inviteCode))
 }
 
 // userTelegramTransportAdapter 将用户认证服务适配为 Telegram widget/MiniApp transport 端口。
@@ -126,18 +130,18 @@ type userGoogleTransportAdapter struct {
 }
 
 func (a userGoogleTransportAdapter) LoginWithGoogle(ctx context.Context, credential string) (*userauthtransport.AuthLoginResult, error) {
-	result, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithGoogle(userauthapp.LoginWithGoogleInput{
+	result, err := siteAuth(ctx, a.auth).LoginWithGoogle(userauthapp.LoginWithGoogleInput{
 		Credential: credential,
 		Context:    ctx,
 	})
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, result)
+	return toUserAuthTransportLoginResult(result), nil
 }
 
-func (a userGoogleTransportAdapter) GetGoogleBinding(userID uint) (*userauthtransport.GoogleBindingResult, error) {
-	result, err := a.auth.GetGoogleBinding(userID)
+func (a userGoogleTransportAdapter) GetGoogleBinding(ctx context.Context, userID uint) (*userauthtransport.GoogleBindingResult, error) {
+	result, err := siteAuth(ctx, a.auth).GetGoogleBinding(userID)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
@@ -145,7 +149,7 @@ func (a userGoogleTransportAdapter) GetGoogleBinding(userID uint) (*userauthtran
 }
 
 func (a userGoogleTransportAdapter) BindGoogle(ctx context.Context, userID uint, credential string) (*userauthtransport.GoogleBindingResult, error) {
-	result, err := a.auth.BindGoogle(userauthapp.BindGoogleInput{
+	result, err := siteAuth(ctx, a.auth).BindGoogle(userauthapp.BindGoogleInput{
 		UserID:     userID,
 		Credential: credential,
 		Context:    ctx,
@@ -156,8 +160,8 @@ func (a userGoogleTransportAdapter) BindGoogle(ctx context.Context, userID uint,
 	return toGoogleTransportBindingResult(result), nil
 }
 
-func (a userGoogleTransportAdapter) UnbindGoogle(userID uint) error {
-	return mapUserAuthTransportError(a.auth.UnbindGoogle(userID))
+func (a userGoogleTransportAdapter) UnbindGoogle(ctx context.Context, userID uint) error {
+	return mapUserAuthTransportError(siteAuth(ctx, a.auth).UnbindGoogle(userID))
 }
 
 func (a userGoogleTransportAdapter) CreateGoogleRedirectIntent(
@@ -170,7 +174,7 @@ func (a userGoogleTransportAdapter) CreateGoogleRedirectIntent(
 		ctx,
 		flow,
 		userID,
-		toGoogleRedirectApplicationTenant(tenant),
+		toGoogleRedirectApplicationTenant(ctx, tenant),
 	)
 	return state, mapUserAuthTransportError(err)
 }
@@ -185,7 +189,7 @@ func (a userGoogleTransportAdapter) CompleteGoogleRedirect(
 		ctx,
 		state,
 		credential,
-		toGoogleRedirectApplicationTenant(tenant),
+		toGoogleRedirectApplicationTenant(ctx, tenant),
 	)
 	var transportResult *userauthtransport.GoogleRedirectCompletionResult
 	if result == nil {
@@ -203,15 +207,15 @@ func (a userGoogleTransportAdapter) ExchangeGoogleRedirectLogin(
 	handle string,
 	tenant userauthtransport.GoogleRedirectTenant,
 ) (*userauthtransport.AuthLoginResult, error) {
-	result, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).ExchangeGoogleRedirectLogin(
+	result, err := siteAuth(ctx, a.auth).ExchangeGoogleRedirectLogin(
 		ctx,
 		handle,
-		toGoogleRedirectApplicationTenant(tenant),
+		toGoogleRedirectApplicationTenant(ctx, tenant),
 	)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, result)
+	return toUserAuthTransportLoginResult(result), nil
 }
 
 func (a userGoogleTransportAdapter) ExchangeGoogleRedirectBind(
@@ -220,11 +224,11 @@ func (a userGoogleTransportAdapter) ExchangeGoogleRedirectBind(
 	userID uint,
 	tenant userauthtransport.GoogleRedirectTenant,
 ) (*userauthtransport.GoogleBindingResult, error) {
-	result, err := a.auth.ExchangeGoogleRedirectBind(
+	result, err := siteAuth(ctx, a.auth).ExchangeGoogleRedirectBind(
 		ctx,
 		handle,
 		userID,
-		toGoogleRedirectApplicationTenant(tenant),
+		toGoogleRedirectApplicationTenant(ctx, tenant),
 	)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
@@ -233,9 +237,11 @@ func (a userGoogleTransportAdapter) ExchangeGoogleRedirectBind(
 }
 
 func toGoogleRedirectApplicationTenant(
+	ctx context.Context,
 	tenant userauthtransport.GoogleRedirectTenant,
 ) userauthapp.GoogleRedirectTenant {
 	return userauthapp.GoogleRedirectTenant{
+		AccountSiteID: resellercontract.RequestAccountSiteID(ctx),
 		Host:          tenant.Host,
 		IsMain:        tenant.IsMain,
 		HasResellerID: tenant.HasResellerID,
@@ -255,25 +261,20 @@ func toGoogleTransportBindingResult(result *userauthapp.GoogleBinding) *userauth
 	}
 }
 
-// toUserAuthTransportLoginResult 转换登录结果，并把访问令牌绑定到当前请求所在的分销站点。
-func toUserAuthTransportLoginResult(ctx context.Context, auth *userauthapp.Service, result *userauthapp.UserLoginResult) (*userauthtransport.AuthLoginResult, error) {
+func toUserAuthTransportLoginResult(result *userauthapp.UserLoginResult) *userauthtransport.AuthLoginResult {
 	if result == nil {
-		return nil, nil
-	}
-	token, err := auth.BindUserTokenTenant(result.Token, resellercontract.RequestResellerID(ctx))
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	return &userauthtransport.AuthLoginResult{
 		RequiresTOTP:       result.RequiresTOTP,
 		User:               result.User,
-		Token:              token,
+		Token:              result.Token,
 		ExpiresAt:          result.ExpiresAt,
 		ChallengeToken:     result.ChallengeToken,
 		ChallengeExpiresAt: result.ChallengeExpiresAt,
 		InviteRequired:     result.InviteRequired,
 		InviteTicket:       result.InviteTicket,
-	}, nil
+	}
 }
 
 // userInviteTransportAdapter 将第三方登录补填邀请码用例适配为 transport 端口。
@@ -282,11 +283,11 @@ type userInviteTransportAdapter struct {
 }
 
 func (a userInviteTransportAdapter) CompleteInviteRegistration(ctx context.Context, ticket, inviteCode string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).CompleteInviteRegistration(ctx, ticket, inviteCode)
+	res, err := siteAuth(ctx, a.auth).CompleteInviteRegistration(ctx, ticket, inviteCode)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
 func (a userTelegramTransportAdapter) toServicePayload(payload userauthtransport.TelegramAuthPayload) telegramauthapp.LoginPayload {
@@ -302,29 +303,29 @@ func (a userTelegramTransportAdapter) toServicePayload(payload userauthtransport
 }
 
 func (a userTelegramTransportAdapter) LoginWithTelegram(ctx context.Context, payload userauthtransport.TelegramAuthPayload) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegram(userauthapp.LoginWithTelegramInput{
+	res, err := siteAuth(ctx, a.auth).LoginWithTelegram(userauthapp.LoginWithTelegramInput{
 		Payload: a.toServicePayload(payload),
 		Context: ctx,
 	})
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
 func (a userTelegramTransportAdapter) LoginWithTelegramMiniApp(ctx context.Context, initData string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegramMiniApp(userauthapp.LoginWithTelegramMiniAppInput{
+	res, err := siteAuth(ctx, a.auth).LoginWithTelegramMiniApp(userauthapp.LoginWithTelegramMiniAppInput{
 		InitData: initData,
 		Context:  ctx,
 	})
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
-func (a userTelegramTransportAdapter) GetTelegramBinding(userID uint) (*userauthtransport.TelegramBindingResult, error) {
-	binding, err := a.auth.GetTelegramBinding(userID)
+func (a userTelegramTransportAdapter) GetTelegramBinding(ctx context.Context, userID uint) (*userauthtransport.TelegramBindingResult, error) {
+	binding, err := siteAuth(ctx, a.auth).GetTelegramBinding(userID)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
@@ -338,7 +339,7 @@ func (a userTelegramTransportAdapter) GetTelegramBinding(userID uint) (*userauth
 }
 
 func (a userTelegramTransportAdapter) BindTelegram(ctx context.Context, userID uint, payload userauthtransport.TelegramAuthPayload) (*externalidentitydomain.Identity, error) {
-	identity, err := a.auth.BindTelegram(userauthapp.BindTelegramInput{
+	identity, err := siteAuth(ctx, a.auth).BindTelegram(userauthapp.BindTelegramInput{
 		UserID:  userID,
 		Payload: a.toServicePayload(payload),
 		Context: ctx,
@@ -347,7 +348,7 @@ func (a userTelegramTransportAdapter) BindTelegram(ctx context.Context, userID u
 }
 
 func (a userTelegramTransportAdapter) BindTelegramMiniApp(ctx context.Context, userID uint, initData string) (*externalidentitydomain.Identity, error) {
-	identity, err := a.auth.BindTelegramMiniApp(userauthapp.BindTelegramMiniAppInput{
+	identity, err := siteAuth(ctx, a.auth).BindTelegramMiniApp(userauthapp.BindTelegramMiniAppInput{
 		UserID:   userID,
 		InitData: initData,
 		Context:  ctx,
@@ -355,8 +356,8 @@ func (a userTelegramTransportAdapter) BindTelegramMiniApp(ctx context.Context, u
 	return identity, mapUserAuthTransportError(err)
 }
 
-func (a userTelegramTransportAdapter) UnbindTelegram(userID uint) error {
-	return mapUserAuthTransportError(a.auth.UnbindTelegram(userID))
+func (a userTelegramTransportAdapter) UnbindTelegram(ctx context.Context, userID uint) error {
+	return mapUserAuthTransportError(siteAuth(ctx, a.auth).UnbindTelegram(userID))
 }
 
 // userTelegramOIDCTransportAdapter 将用户认证服务适配为 Telegram OIDC transport 端口。
@@ -374,7 +375,7 @@ func (a userTelegramOIDCTransportAdapter) StartTelegramOIDC(ctx context.Context,
 }
 
 func (a userTelegramOIDCTransportAdapter) LoginWithTelegramOIDC(ctx context.Context, code, state string) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).LoginWithTelegramOIDC(userauthapp.LoginWithTelegramOIDCInput{
+	res, err := siteAuth(ctx, a.auth).LoginWithTelegramOIDC(userauthapp.LoginWithTelegramOIDCInput{
 		Code:    code,
 		State:   state,
 		Context: ctx,
@@ -382,11 +383,11 @@ func (a userTelegramOIDCTransportAdapter) LoginWithTelegramOIDC(ctx context.Cont
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
 func (a userTelegramOIDCTransportAdapter) BindTelegramOIDC(ctx context.Context, userID uint, code, state string) (*externalidentitydomain.Identity, error) {
-	identity, err := a.auth.BindTelegramOIDC(userauthapp.BindTelegramOIDCInput{
+	identity, err := siteAuth(ctx, a.auth).BindTelegramOIDC(userauthapp.BindTelegramOIDCInput{
 		UserID:  userID,
 		Code:    code,
 		State:   state,
@@ -410,20 +411,16 @@ func (a userLoginTransportAdapter) GetEmailVerificationEnabled(defaultValue bool
 }
 
 func (a userLoginTransportAdapter) Register(ctx context.Context, email, password, code, inviteCode string, agreementAccepted, emailVerificationEnabled bool) (*userdomain.User, string, time.Time, error) {
-	user, token, expiresAt, err := a.auth.WithRegistrationSource(resellercontract.RequestResellerID(ctx)).Register(email, password, code, inviteCode, agreementAccepted, emailVerificationEnabled)
-	if err != nil {
-		return user, token, expiresAt, mapUserAuthTransportError(err)
-	}
-	token, err = a.auth.BindUserTokenTenant(token, resellercontract.RequestResellerID(ctx))
-	return user, token, expiresAt, err
+	user, token, expiresAt, err := siteAuth(ctx, a.auth).Register(email, password, code, inviteCode, agreementAccepted, emailVerificationEnabled)
+	return user, token, expiresAt, mapUserAuthTransportError(err)
 }
 
 func (a userLoginTransportAdapter) LoginStep1(ctx context.Context, email, password string, rememberMe bool) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.LoginStep1(email, password, rememberMe)
+	res, err := siteAuth(ctx, a.auth).LoginStep1(email, password, rememberMe)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
 // userLoginRecorderAdapter 将登录日志服务适配为 transport 记录端口。
@@ -522,8 +519,8 @@ type user2FAAuthTransportAdapter struct {
 	users usercontract.Store
 }
 
-func (a user2FAAuthTransportAdapter) ParseUserChallengeToken(tokenString string) (*userauthtransport.UserChallengeClaims, error) {
-	claims, err := a.auth.ParseUserChallengeToken(tokenString)
+func (a user2FAAuthTransportAdapter) ParseUserChallengeToken(ctx context.Context, tokenString string) (*userauthtransport.UserChallengeClaims, error) {
+	claims, err := siteAuth(ctx, a.auth).ParseUserChallengeToken(tokenString)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
@@ -539,11 +536,11 @@ func (a user2FAAuthTransportAdapter) ParseUserChallengeToken(tokenString string)
 }
 
 func (a user2FAAuthTransportAdapter) CompleteLoginAfter2FA(ctx context.Context, userID uint, rememberMe bool) (*userauthtransport.AuthLoginResult, error) {
-	res, err := a.auth.CompleteLoginAfter2FA(userID, rememberMe)
+	res, err := siteAuth(ctx, a.auth).CompleteLoginAfter2FA(userID, rememberMe)
 	if err != nil {
 		return nil, mapUserAuthTransportError(err)
 	}
-	return toUserAuthTransportLoginResult(ctx, a.auth, res)
+	return toUserAuthTransportLoginResult(res), nil
 }
 
 func (a user2FAAuthTransportAdapter) GetUserEmail(userID uint) (string, error) {

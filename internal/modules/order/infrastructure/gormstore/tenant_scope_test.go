@@ -1,11 +1,14 @@
 package gormstore
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -195,6 +198,75 @@ func TestOrderRepositoryTenantScopePointQueriesAndLists(t *testing.T) {
 	}
 	if guestTotal != 1 || len(guestRows) != 1 || guestRows[0].OrderNo != "GUEST-R1" {
 		t.Fatalf("guest reseller list mismatch total=%d rows=%+v", guestTotal, guestRows)
+	}
+}
+
+func TestIndependentMainSiteRetainsOnlyOriginalOwnersOrders(t *testing.T) {
+	db := openOrderTenantScopeTestDB(t)
+	repo := New(db, "test-guest-credential-secret-with-32-bytes")
+	svc := orderapp.NewOrderService(orderapp.OrderServiceOptions{OrderStore: repo})
+	siteID := uint(7)
+	owner := userdomain.User{Email: "buyer@example.test", RegisteredResellerID: siteID, PasswordHash: "x"}
+	newAccount := userdomain.User{SiteResellerID: siteID, Email: owner.Email, PasswordHash: "x"}
+	other := userdomain.User{Email: "other@example.test", PasswordHash: "x"}
+	for _, user := range []*userdomain.User{&owner, &newAccount, &other} {
+		if err := db.Create(user).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := resellercontract.MainTenantContext("main.example.test")
+	main.IndependentAccounts = true
+	shop := resellercontract.ResellerTenantContext("store.example.test", siteID, 70, "store.example.test")
+	shop.IndependentAccounts = true
+	seedScopedOrder(t, db, "OWNER-MAIN", owner.ID, "", "", constants.OrderStatusPendingPayment, nil, nil)
+	legacy := seedScopedOrder(t, db, "OWNER-SHOP", owner.ID, "", "", constants.OrderStatusPaid, &siteID, nil)
+	child := seedScopedOrder(t, db, "OWNER-CHILD", owner.ID, "", "", constants.OrderStatusPaid, &siteID, &legacy.ID)
+	seedScopedOrder(t, db, "OTHER-CHILD", other.ID, "", "", constants.OrderStatusPaid, &siteID, &legacy.ID)
+	newOrder := seedScopedOrder(t, db, "NEW-SHOP", newAccount.ID, "", "", constants.OrderStatusPaid, &siteID, nil)
+	guest := seedScopedOrder(t, db, "GUEST-SHOP", 0, owner.Email, "pass", constants.OrderStatusPaid, &siteID, nil)
+	if _, err := repo.BackfillGuestCredentialHashes(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 订单列表和统计，支付按 ID / 订单号查询，交付下载按子单号查询。
+	filter := ordercontract.ListFilter{UserID: owner.ID, Page: 1, PageSize: 20}
+	rows, total, err := svc.ListOrdersByUserForTenant(main, filter)
+	if err != nil || total != 2 || len(rows) != 2 || rows[0].ID != legacy.ID || len(rows[0].Children) != 1 || rows[0].Children[0].ID != child.ID {
+		t.Fatalf("main account history or child ownership mismatch: total=%d, err=%v", total, err)
+	}
+	stats, err := svc.StatsOrdersByUserForTenant(main, filter)
+	if err != nil || stats[constants.OrderStatusPaid] != 1 || stats[constants.OrderStatusPendingPayment] != 1 {
+		t.Fatalf("history counts: %v, %v", stats, err)
+	}
+	if got, err := svc.GetOrderByUserForTenant(main, legacy.ID, owner.ID); err != nil || got.ID != legacy.ID {
+		t.Fatalf("payment lookup by id: %v", err)
+	}
+	if got, err := svc.GetOrderByUserOrderNoForTenant(main, legacy.OrderNo, owner.ID); err != nil || got.ID != legacy.ID {
+		t.Fatalf("legacy order number: %v", err)
+	}
+	if got, err := svc.GetAnyOrderByUserOrderNoForTenant(main, child.OrderNo, owner.ID); err != nil || got.ID != child.ID {
+		t.Fatalf("child download lookup: %v", err)
+	}
+	if got, err := svc.GetOrderByUserForTenant(shop, newOrder.ID, newAccount.ID); err != nil || got.ID != newOrder.ID {
+		t.Fatalf("new account's own order: %v", err)
+	}
+	for _, tc := range []struct {
+		tenant          resellercontract.TenantContext
+		orderID, userID uint
+	}{
+		{main, legacy.ID, other.ID}, {main, newOrder.ID, owner.ID}, {main, newOrder.ID, newAccount.ID},
+		{shop, legacy.ID, newAccount.ID}, {shop, legacy.ID, owner.ID}, {main, guest.ID, 0},
+		{resellercontract.MainTenantContext("main.example.test"), legacy.ID, owner.ID},
+	} {
+		if _, err := svc.GetOrderByUserForTenant(tc.tenant, tc.orderID, tc.userID); !errors.Is(err, orderapp.ErrOrderNotFound) {
+			t.Fatalf("unexpected access to order %d by %d on %q: %v", tc.orderID, tc.userID, tc.tenant.Host, err)
+		}
+	}
+	if _, err := svc.GetOrderByGuestForTenant(main, guest.ID, owner.Email, "pass"); !errors.Is(err, orderapp.ErrGuestOrderNotFound) {
+		t.Fatalf("guest scope widened: %v", err)
+	}
+	if got, err := svc.GetOrderByGuestForTenant(shop, guest.ID, owner.Email, "pass"); err != nil || got.ID != guest.ID {
+		t.Fatalf("guest access at original shop: %v", err)
 	}
 }
 

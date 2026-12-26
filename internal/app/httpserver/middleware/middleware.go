@@ -386,45 +386,37 @@ func UserJWTAuthMiddleware(secretKey string, userRepo usercontract.Store) gin.Ha
 			return
 		}
 
-		if cached, hit, cacheErr := cache.GetUserAuthState(c.Request.Context(), claims.UserID); cacheErr == nil && hit && cached != nil {
-			if !isActiveUserStatus(cached.Status) {
-				msg := i18n.T(i18n.ResolveLocale(c), "error.user_disabled")
-				response.Unauthorized(c, msg)
+		ctx := c.Request.Context()
+		state, hit, err := cache.GetUserAuthState(ctx, claims.UserID)
+		cached := err == nil && hit && state != nil
+		if !cached {
+			user, err := userRepo.GetByID(claims.UserID)
+			if err != nil || user == nil {
+				response.Unauthorized(c, i18n.T(i18n.ResolveLocale(c), "error.token_invalid"))
 				c.Abort()
 				return
 			}
-			if claims.TokenVersion != cached.TokenVersion || !isIssuedAfterInvalidBeforeUnix(claims.IssuedAt, cached.TokenInvalidBefore) {
-				msg := i18n.T(i18n.ResolveLocale(c), "error.token_revoked")
-				response.Unauthorized(c, msg)
-				c.Abort()
-				return
-			}
-			c.Set("user_id", claims.UserID)
-			c.Set("user_email", claims.Email)
-			c.Next()
-			return
+			state = cache.BuildUserAuthState(user)
 		}
-
-		user, err := userRepo.GetByID(claims.UserID)
-		if err != nil || user == nil {
-			msg := i18n.T(i18n.ResolveLocale(c), "error.token_invalid")
-			response.Unauthorized(c, msg)
+		// 共享账号旧令牌也可能携带当前 rid；独立模式还需检查账号归属。
+		if state.UserID != claims.UserID || state.SiteResellerID != resellercontract.RequestAccountSiteID(ctx) {
+			response.Unauthorized(c, i18n.T(i18n.ResolveLocale(c), "error.token_invalid"))
 			c.Abort()
 			return
 		}
-		if !isActiveUserStatus(user.Status) {
-			msg := i18n.T(i18n.ResolveLocale(c), "error.user_disabled")
-			response.Unauthorized(c, msg)
+		if !isActiveUserStatus(state.Status) {
+			response.Unauthorized(c, i18n.T(i18n.ResolveLocale(c), "error.user_disabled"))
 			c.Abort()
 			return
 		}
-		if claims.TokenVersion != user.TokenVersion || !isIssuedAfterInvalidBefore(claims.IssuedAt, user.TokenInvalidBefore) {
-			msg := i18n.T(i18n.ResolveLocale(c), "error.token_revoked")
-			response.Unauthorized(c, msg)
+		if claims.TokenVersion != state.TokenVersion || !isIssuedAfterInvalidBeforeUnix(claims.IssuedAt, state.TokenInvalidBefore) {
+			response.Unauthorized(c, i18n.T(i18n.ResolveLocale(c), "error.token_revoked"))
 			c.Abort()
 			return
 		}
-		_ = cache.SetUserAuthState(c.Request.Context(), cache.BuildUserAuthState(user))
+		if !cached {
+			_ = cache.SetUserAuthState(ctx, state)
+		}
 
 		c.Set("user_id", claims.UserID)
 		c.Set("user_email", claims.Email)

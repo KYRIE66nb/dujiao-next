@@ -19,14 +19,14 @@ func New(db *gorm.DB) *Store {
 }
 
 // GetByProviderUserID 按提供方用户ID查询绑定
-func (r *Store) GetByProviderUserID(provider, providerUserID string) (*externalidentitydomain.Identity, error) {
+func (r *Store) GetByProviderUserID(siteResellerID uint, provider, providerUserID string) (*externalidentitydomain.Identity, error) {
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	providerUserID = strings.TrimSpace(providerUserID)
 	if provider == "" || providerUserID == "" {
 		return nil, nil
 	}
 	var identity externalidentitydomain.Identity
-	if err := r.db.Where("provider = ? AND provider_user_id = ?", provider, providerUserID).First(&identity).Error; err != nil {
+	if err := r.db.Where("site_reseller_id = ? AND provider = ? AND provider_user_id = ?", siteResellerID, provider, providerUserID).First(&identity).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -125,20 +125,40 @@ func (r *Store) ListTelegramUsers(filter externalidentitycontract.TelegramUserFi
 	return items, total, nil
 }
 
+// 第三方身份可从 Telegram 虚拟用户转绑至真实账号，但不得跨站转移。
+func (r *Store) validateOwner(identity *externalidentitydomain.Identity) error {
+	var owner struct{ ID uint }
+	return r.db.Table("users").Select("id").
+		Where("id = ? AND site_reseller_id = ? AND deleted_at IS NULL", identity.UserID, identity.SiteResellerID).
+		Take(&owner).Error
+}
+
 // Create 创建绑定
 func (r *Store) Create(identity *externalidentitydomain.Identity) error {
 	if identity == nil {
 		return nil
+	}
+	if err := r.validateOwner(identity); err != nil {
+		return err
 	}
 	return r.db.Create(identity).Error
 }
 
 // Update 更新绑定
 func (r *Store) Update(identity *externalidentitydomain.Identity) error {
-	if identity == nil {
+	if identity == nil || identity.ID == 0 {
 		return nil
 	}
-	return r.db.Save(identity).Error
+	if err := r.validateOwner(identity); err != nil {
+		return err
+	}
+	result := r.db.Model(&externalidentitydomain.Identity{}).
+		Where("id = ? AND site_reseller_id = ?", identity.ID, identity.SiteResellerID).
+		Select("*").Omit("id").Updates(identity)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }
 
 // DeleteByID 删除绑定

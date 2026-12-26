@@ -16,7 +16,7 @@
             {{ step === 'totp' ? t('auth.login.totp.title') : t('auth.login.title') }}
           </h1>
           <p class="mt-1.5 text-sm text-muted-foreground">
-            {{ step === 'totp' ? t('auth.login.totp.subtitle') : t('auth.login.subtitle') }}
+            {{ step === 'totp' ? t('auth.login.totp.subtitle') : accountSubtitle }}
           </p>
         </div>
 
@@ -261,7 +261,7 @@ const {
   error, info, formValidation,
   loginCaptchaEnabled, captchaProvider, captchaPayload, turnstileToken, turnstileSiteKey,
   imageCaptchaRef, turnstileRef, handleCaptchaConfigStale,
-  registrationEnabled, emailVerificationEnabled, inviteOnlyEnabled, registerLink, continueAfterLogin,
+  accountSubtitle, registrationEnabled, emailVerificationEnabled, inviteOnlyEnabled, registerLink, continueAfterLogin,
   showTelegramWidget, telegramWidgetRef, showTelegramOidc, startTelegramOidc,
   showMiniAppLoginHint, attemptingMiniAppLogin, showTelegramMiniAppEntry, openTelegramMiniAppEntry,
   googleClientID, googleButtonLocale, googleIdentityUXMode, googleRedirectLoginURI,

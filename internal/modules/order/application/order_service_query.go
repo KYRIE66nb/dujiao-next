@@ -520,9 +520,11 @@ func (s *OrderService) ListOrdersByGuestForTenant(tenant resellercontract.Tenant
 
 func orderScopeFromTenant(tenant resellercontract.TenantContext) ordercontract.TenantScope {
 	if isResellerOrderContext(tenant) && tenant.ResellerID != nil {
-		return ordercontract.TenantScope{ResellerID: tenant.ResellerID}
+		return ordercontract.TenantScope{ResellerID: tenant.ResellerID, IndependentAccounts: tenant.IndependentAccounts}
 	}
-	return ordercontract.TenantScope{}
+	return ordercontract.TenantScope{
+		IndependentAccounts: tenant.IsMain && tenant.ResellerID == nil && !tenant.Unavailable && tenant.IndependentAccounts,
+	}
 }
 
 // ListOrdersForAdmin 管理端订单列表

@@ -49,8 +49,8 @@ func (a adminUserDirectoryAdapter) GetByID(id uint) (*userdomain.User, error) {
 	return a.users.GetByID(id)
 }
 
-func (a adminUserDirectoryAdapter) GetByEmail(email string) (*userdomain.User, error) {
-	return a.users.GetByEmail(email)
+func (a adminUserDirectoryAdapter) GetByEmail(siteResellerID uint, email string) (*userdomain.User, error) {
+	return a.users.GetByEmail(siteResellerID, email)
 }
 
 func (a adminUserDirectoryAdapter) Update(user *userdomain.User) error {
@@ -92,15 +92,36 @@ func (a adminUserOAuthAdapter) ListByUserID(userID uint) ([]externalidentitydoma
 }
 
 type adminUserOAuthUnbindAdapter struct {
-	auth *userauthapp.Service
+	auth  *userauthapp.Service
+	users usercontract.Store
+}
+
+// 后台操作按目标用户限定站点，不从后台请求域名推断。
+func (a adminUserOAuthUnbindAdapter) forUser(userID uint) (*userauthapp.Service, error) {
+	user, err := a.users.GetByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, adminusertransport.ErrNotFound
+	}
+	return a.auth.ForSite(user.SiteResellerID, user.SiteResellerID), nil
 }
 
 func (a adminUserOAuthUnbindAdapter) UnbindTelegram(userID uint) error {
-	return mapAdminUserTransportError(a.auth.UnbindTelegram(userID))
+	auth, err := a.forUser(userID)
+	if err != nil {
+		return err
+	}
+	return mapAdminUserTransportError(auth.UnbindTelegram(userID))
 }
 
 func (a adminUserOAuthUnbindAdapter) UnbindGoogle(userID uint) error {
-	return mapAdminUserTransportError(a.auth.UnbindGoogle(userID))
+	auth, err := a.forUser(userID)
+	if err != nil {
+		return err
+	}
+	return mapAdminUserTransportError(auth.UnbindGoogle(userID))
 }
 
 type adminUserCouponUsageAdapter struct {

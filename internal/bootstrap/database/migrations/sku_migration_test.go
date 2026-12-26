@@ -3,6 +3,7 @@ package migrations
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,9 @@ import (
 	"github.com/dujiao-next/internal/constants"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	cartdomain "github.com/dujiao-next/internal/modules/cart/domain"
+	emailverificationdomain "github.com/dujiao-next/internal/modules/identity/emailverification/domain"
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
+	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -22,6 +25,7 @@ import (
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -733,5 +737,139 @@ func TestEnsureProductAffiliateRateMigrationFreshInstall(t *testing.T) {
 	}
 	if !migrationDone(marker.ValueJSON) {
 		t.Fatalf("marker should be done, got %v", marker.ValueJSON)
+	}
+}
+
+func TestAccountSiteMigration(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) {
+		testAccountSiteMigration(t, setupRegistryMigrationTestDB(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		dsn := os.Getenv("TEST_POSTGRES_DSN")
+		if dsn == "" {
+			t.Skip("TEST_POSTGRES_DSN is not set")
+		}
+		db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		tx := db.Begin()
+		defer tx.Rollback()
+		schema := fmt.Sprintf("account_site_test_%d", time.Now().UnixNano())
+		if err := tx.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
+			t.Fatal(err)
+		}
+		testAccountSiteMigration(t, tx)
+	})
+}
+
+// 复现旧库：注册来源是分站，但用户、OAuth 绑定、验证码都没有站点列。
+func testAccountSiteMigration(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	oldUser := struct {
+		ID                   uint
+		RegisteredResellerID uint   `gorm:"not null;default:0"`
+		Email                string `gorm:"uniqueIndex:idx_users_email;not null"`
+		PasswordHash         string `gorm:"not null"`
+	}{RegisteredResellerID: 7, Email: "existing@example.test", PasswordHash: "old-password-hash"}
+	oldIdentity := struct {
+		ID             uint
+		UserID         uint   `gorm:"not null"`
+		Provider       string `gorm:"type:varchar(32);uniqueIndex:idx_provider_user;not null"`
+		ProviderUserID string `gorm:"type:varchar(255);uniqueIndex:idx_provider_user;not null"`
+	}{Provider: "telegram", ProviderUserID: "1001"}
+	oldCode := struct {
+		ID      uint
+		Email   string `gorm:"not null"`
+		Purpose string `gorm:"not null"`
+		Code    string `gorm:"not null"`
+	}{Email: oldUser.Email, Purpose: "reset", Code: "123456"}
+	for _, legacy := range []struct {
+		table  string
+		record any
+	}{
+		{"users", &oldUser}, {"user_oauth_identities", &oldIdentity}, {"email_verify_codes", &oldCode},
+	} {
+		if err := db.Table(legacy.table).AutoMigrate(legacy.record); err != nil {
+			t.Fatal(err)
+		}
+		oldIdentity.UserID = oldUser.ID
+		if err := db.Table(legacy.table).Create(legacy.record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.AutoMigrate(&userdomain.User{}, &externalidentitydomain.Identity{}, &emailverificationdomain.Code{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateAccountSites(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateAccountSites(db, true); err != nil {
+		t.Fatal(err)
+	}
+	var user userdomain.User
+	if err := db.First(&user, oldUser.ID).Error; err != nil || user.SiteResellerID != 0 || user.PasswordHash != oldUser.PasswordHash || user.RegisteredResellerID != 7 {
+		t.Fatalf("old account must remain on main site with its original password and provenance: %v", err)
+	}
+	var identity externalidentitydomain.Identity
+	if err := db.First(&identity, oldIdentity.ID).Error; err != nil || identity.SiteResellerID != 0 || identity.UserID != oldUser.ID {
+		t.Fatalf("old identity must stay bound to original user: %v", err)
+	}
+	var code emailverificationdomain.Code
+	if err := db.First(&code, oldCode.ID).Error; err != nil || code.SiteResellerID != 0 || code.Code != oldCode.Code {
+		t.Fatalf("old code must stay on main site: %v", err)
+	}
+	siteUser := userdomain.User{SiteResellerID: 7, Email: user.Email, PasswordHash: "new"}
+	if err := db.Create(&siteUser).Error; err != nil {
+		t.Fatal(err)
+	}
+	siteIdentity := externalidentitydomain.Identity{SiteResellerID: 7, UserID: siteUser.ID, Provider: identity.Provider, ProviderUserID: identity.ProviderUserID}
+	if err := db.Create(&siteIdentity).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateAccountSites(db, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateAccountSites(db, false); err == nil || !strings.Contains(err.Error(), "reseller.independent_accounts") {
+		t.Fatalf("unsafe switch to shared accounts was not rejected: %v", err)
+	}
+	for _, duplicate := range []any{
+		&userdomain.User{SiteResellerID: 7, Email: user.Email, PasswordHash: "duplicate"},
+		&externalidentitydomain.Identity{SiteResellerID: 7, UserID: siteUser.ID + 1, Provider: identity.Provider, ProviderUserID: identity.ProviderUserID},
+	} {
+		if err := db.Transaction(func(tx *gorm.DB) error { return tx.Create(duplicate).Error }); err == nil {
+			t.Fatalf("same-site duplicate %T allowed", duplicate)
+		}
+	}
+}
+
+func TestAccountSiteMigrationPreservesGlobalConstraintsOnBrokenIndex(t *testing.T) {
+	db := setupRegistryMigrationTestDB(t)
+	if err := db.AutoMigrate(&userdomain.User{}, &externalidentitydomain.Identity{}, &emailverificationdomain.Code{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"CREATE UNIQUE INDEX idx_users_email ON users(email)",
+		"CREATE UNIQUE INDEX idx_provider_user ON user_oauth_identities(provider, provider_user_id)",
+		"DROP INDEX idx_user_oauth_site_provider_user",
+		"CREATE UNIQUE INDEX idx_user_oauth_site_provider_user ON user_oauth_identities(site_reseller_id,provider,provider_user_id) WHERE site_reseller_id = 0",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrateAccountSites(db, true); err == nil {
+		t.Fatal("partial replacement index accepted")
+	}
+	if !db.Migrator().HasIndex(&userdomain.User{}, "idx_users_email") || !db.Migrator().HasIndex(&externalidentitydomain.Identity{}, "idx_provider_user") {
+		t.Fatal("legacy constraints must not be removed before both replacements are valid")
 	}
 }

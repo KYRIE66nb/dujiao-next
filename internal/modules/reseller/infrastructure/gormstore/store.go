@@ -28,6 +28,7 @@ func Migrate(db *gorm.DB) error {
 		&resellerdomain.SiteConfig{},
 		&resellerdomain.ProductSetting{},
 		&resellerdomain.OrderSnapshot{},
+		&resellerdomain.OrderShare{},
 		&resellerdomain.LedgerEntry{},
 		&resellerdomain.WithdrawRequest{},
 		&resellerdomain.BalanceAccount{},
@@ -47,7 +48,9 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 	}
-	return nil
+	// 旧版不允许下级申请招募权。仅在升级时给既有已通过的下级开通一次，保留平台后续决定。
+	return db.Model(&resellerdomain.Profile{}).Where("parent_reseller_id <> 0 AND status=? AND recruitment_configured=? AND deleted_at IS NULL", resellerdomain.ProfileStatusActive, false).
+		UpdateColumns(map[string]any{"can_recruit": true, "recruitment_configured": true}).Error
 }
 
 // BindTx returns the same reseller store surface bound to a caller-owned transaction.

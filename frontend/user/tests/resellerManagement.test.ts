@@ -5,7 +5,16 @@ import {
   getResellerManagementState,
   getResellerProfileStatusKey,
   isResellerProfileActive,
+  teamReviewActions,
 } from '../src/utils/resellerManagement.ts'
+
+test('a direct supplier can only restore suspensions authorized by the server', () => {
+  assert.deepEqual(teamReviewActions({ status: 'pending_review', can_restore: false }), ['approve', 'reject'])
+  assert.deepEqual(teamReviewActions({ status: 'active', can_restore: true }), ['disable'])
+  assert.deepEqual(teamReviewActions({ status: 'rejected', can_restore: false }), [])
+  assert.deepEqual(teamReviewActions({ status: 'disabled', can_restore: false }), [])
+  assert.deepEqual(teamReviewActions({ status: 'disabled', can_restore: true }), ['restore'])
+})
 
 test('user reseller profile status keys map backend values', () => {
   assert.equal(getResellerProfileStatusKey('pending_review'), 'pendingReview')

@@ -1,6 +1,9 @@
 package migrations
 
 import (
+	"fmt"
+	"slices"
+
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
 	"gorm.io/gorm"
@@ -41,8 +44,13 @@ import (
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 )
 
-// AutoMigrate owns the application-wide schema registry and ordered data migrations.
+// AutoMigrate uses the default shared account mode.
 func AutoMigrate() error {
+	return AutoMigrateForAccountMode(false)
+}
+
+// AutoMigrateForAccountMode owns the schema registry and ordered data migrations.
+func AutoMigrateForAccountMode(independentAccounts bool) error {
 	db := gormdb.DB
 	if err := db.AutoMigrate(
 		&admindomain.Admin{},
@@ -106,6 +114,9 @@ func AutoMigrate() error {
 	if err := ensureUserOAuthIdentityUserProviderUniqueIndex(); err != nil {
 		return err
 	}
+	if err := migrateAccountSites(db, independentAccounts); err != nil {
+		return err
+	}
 	if err := backfillPendingOrderRiskIPs(db); err != nil {
 		return err
 	}
@@ -154,6 +165,71 @@ func AutoMigrate() error {
 		}
 	}
 	return nil
+}
+
+// 旧记录由非空列默认值归入主站；不能按注册来源迁移账号及其资产。
+func migrateAccountSites(db *gorm.DB, independent bool) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if !independent {
+			for _, table := range []string{"users", "user_oauth_identities", "email_verify_codes"} {
+				var ids []uint
+				if err := tx.Table(table).Where("site_reseller_id <> 0").Limit(1).Pluck("id", &ids).Error; err != nil {
+					return err
+				}
+				if len(ids) != 0 {
+					return fmt.Errorf("%s 已存在分销站独立账号数据，拒绝切回共享模式；请启用 reseller.enabled 和 reseller.independent_accounts", table)
+				}
+			}
+		}
+		indexes := []struct {
+			table, name, old string
+			columns          []string
+		}{
+			{"users", "idx_users_site_email", "idx_users_email", []string{"site_reseller_id", "email"}},
+			{"user_oauth_identities", "idx_user_oauth_site_provider_user", "idx_provider_user", []string{"site_reseller_id", "provider", "provider_user_id"}},
+		}
+		// AutoMigrate 只判断索引是否同名。确认两个新索引都完整、唯一且有效后才移除旧约束。
+		for _, index := range indexes {
+			columns, err := accountUniqueIndexColumns(tx, index.table, index.name)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(columns, index.columns) {
+				return fmt.Errorf("站点唯一索引 %s 缺失或定义异常，拒绝移除原有索引", index.name)
+			}
+		}
+		migrator := tx.Migrator()
+		for _, index := range indexes {
+			if migrator.HasIndex(index.table, index.old) {
+				if err := migrator.DropIndex(index.table, index.old); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func accountUniqueIndexColumns(db *gorm.DB, table, name string) ([]string, error) {
+	var query string
+	switch db.Dialector.Name() {
+	case "sqlite":
+		query = `SELECT c.name FROM pragma_index_list(?) i JOIN pragma_index_info(i.name) c
+			WHERE i.name = ? AND i."unique" = 1 AND i.partial = 0 ORDER BY c.seqno`
+	case "postgres":
+		query = `SELECT a.attname FROM pg_index i
+			JOIN pg_class idx ON idx.oid = i.indexrelid
+			JOIN unnest(i.indkey) WITH ORDINALITY AS k(num,pos) ON true
+			JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num
+			WHERE i.indrelid = to_regclass(?) AND idx.relname = ?
+			AND i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
+			AND k.pos <= i.indnkeyatts ORDER BY k.pos`
+	default:
+		return nil, fmt.Errorf("unsupported account index dialect: %s", db.Dialector.Name())
+	}
+	var columns []string
+	err := db.Raw(query, table, name).Scan(&columns).Error
+	return columns, err
 }
 
 // backfillPendingOrderRiskIPs 只迁移仍可能占用库存的在途订单，避免启动时扫描全部历史订单。

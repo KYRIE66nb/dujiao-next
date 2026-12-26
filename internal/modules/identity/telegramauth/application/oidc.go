@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/dujiao-next/internal/constants"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	settingssecurity "github.com/dujiao-next/internal/modules/settings/schema/security"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -41,6 +43,7 @@ type telegramOIDCState struct {
 	CodeVerifier string `json:"v"`
 	Intent       string `json:"i"`
 	UserID       uint   `json:"u"`
+	RedirectURI  string `json:"r"`
 }
 
 func base64URLNoPad(b []byte) string {
@@ -67,6 +70,30 @@ func newOIDCState() (string, error) {
 		return "", err
 	}
 	return base64URLNoPad(buf), nil
+}
+
+// 共享模式从分站发起后仍在配置的回调域名完成；独立模式同时绑定账号站点。
+func oidcStateKey(ctx context.Context, state string) string {
+	tenant := resellercontract.TenantOrMain(ctx)
+	return fmt.Sprintf("%s%t:%d:%s", telegramOIDCStatePrefix, tenant.IndependentAccounts, resellercontract.RequestAccountSiteID(ctx), state)
+}
+
+// 让分站授权返回发起登录的域名。只使用租户解析器确认的站点，不直接信任请求头。
+func oidcRedirectURI(ctx context.Context, configured string) (string, error) {
+	tenant := resellercontract.TenantOrMain(ctx)
+	if !tenant.IndependentAccounts || !tenant.IsReseller() {
+		return configured, nil
+	}
+	u, err := url.Parse(configured)
+	if err != nil || u.Host == "" || tenant.Host == "" {
+		return "", ErrTelegramAuthConfigInvalid
+	}
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(tenant.Host, port)
+	} else {
+		u.Host = tenant.Host
+	}
+	return u.String(), nil
 }
 
 // StartOIDCLogin 生成授权 URL 并把 PKCE/state 存入缓存
@@ -103,11 +130,15 @@ func (s *Service) StartOIDCLogin(ctx context.Context, intent string, userID uint
 	if err != nil {
 		return "", err
 	}
-	rec, err := json.Marshal(telegramOIDCState{CodeVerifier: verifier, Intent: intent, UserID: userID})
+	redirectURI, err := oidcRedirectURI(ctx, cfg.OIDCRedirectURI)
 	if err != nil {
 		return "", err
 	}
-	ok, err := s.oidcStateSet(ctx, telegramOIDCStatePrefix+state, string(rec), telegramOIDCStateTTL)
+	rec, err := json.Marshal(telegramOIDCState{CodeVerifier: verifier, Intent: intent, UserID: userID, RedirectURI: redirectURI})
+	if err != nil {
+		return "", err
+	}
+	ok, err := s.oidcStateSet(ctx, oidcStateKey(ctx, state), string(rec), telegramOIDCStateTTL)
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +148,7 @@ func (s *Service) StartOIDCLogin(ctx context.Context, intent string, userID uint
 
 	q := url.Values{}
 	q.Set("client_id", clientID)
-	q.Set("redirect_uri", cfg.OIDCRedirectURI)
+	q.Set("redirect_uri", redirectURI)
 	q.Set("response_type", "code")
 	q.Set("scope", "openid profile")
 	q.Set("state", state)
@@ -259,7 +290,20 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, code, state string) (*I
 		return nil, "", 0, ErrTelegramAuthConfigInvalid
 	}
 
-	rawState, ok, err := s.oidcStateTake(ctx, telegramOIDCStatePrefix+state)
+	redirectURI, err := oidcRedirectURI(ctx, cfg.OIDCRedirectURI)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	// 主站 API 和浏览器回调可能使用不同域名，主站归属由租户解析器确认。
+	// 分站仍须匹配回调域名；下方另校验账号范围与发起授权时的完整 URI。
+	tenant := resellercontract.TenantOrMain(ctx)
+	if !tenant.IsMain || tenant.ResellerID != nil || tenant.Unavailable {
+		callback, parseErr := url.Parse(redirectURI)
+		if !tenant.IsReseller() || parseErr != nil || resellercontract.NormalizeHost(callback.Host) != tenant.Host {
+			return nil, "", 0, ErrTelegramOIDCStateInvalid
+		}
+	}
+	rawState, ok, err := s.oidcStateTake(ctx, oidcStateKey(ctx, state))
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -270,11 +314,14 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, code, state string) (*I
 	if err := json.Unmarshal([]byte(rawState), &st); err != nil || st.CodeVerifier == "" {
 		return nil, "", 0, ErrTelegramOIDCStateInvalid
 	}
+	if st.RedirectURI != redirectURI {
+		return nil, "", 0, ErrTelegramOIDCStateInvalid
+	}
 
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
-	form.Set("redirect_uri", cfg.OIDCRedirectURI)
+	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", clientID)
 	form.Set("code_verifier", st.CodeVerifier)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.oidcTokenEndpoint, strings.NewReader(form.Encode()))

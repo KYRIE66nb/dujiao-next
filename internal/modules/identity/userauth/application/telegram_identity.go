@@ -16,13 +16,21 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func (s *Service) getActiveUserByID(userID uint) (*userdomain.User, error) {
+func (s *Service) siteUserByID(userID uint) (*userdomain.User, error) {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
+	if user == nil || user.SiteResellerID != s.site.AccountSiteID {
 		return nil, ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *Service) getActiveUserByID(userID uint) (*userdomain.User, error) {
+	user, err := s.siteUserByID(userID)
+	if err != nil {
+		return nil, err
 	}
 	if strings.ToLower(strings.TrimSpace(user.Status)) != constants.UserStatusActive {
 		return nil, ErrUserDisabled
@@ -35,7 +43,7 @@ func (s *Service) findOrCreateTelegramUser(verified *telegramauthapp.IdentityVer
 		return nil, telegramauthapp.ErrTelegramAuthPayloadInvalid
 	}
 	email := telegramidentity.BuildPlaceholderEmail(verified.ProviderUserID)
-	user, err := s.userRepo.GetByEmail(email)
+	user, err := s.userRepo.GetByEmail(s.site.AccountSiteID, email)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +104,7 @@ func (s *Service) getTelegramIdentityByVerifiedID(verified *telegramauthapp.Iden
 	if verified == nil || s.userOAuthIdentityRepo == nil {
 		return nil, telegramauthapp.ErrTelegramAuthConfigInvalid
 	}
-	identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, verified.ProviderUserID)
+	identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, verified.ProviderUserID)
 	if err != nil || identity != nil {
 		return identity, err
 	}
@@ -105,7 +113,7 @@ func (s *Service) getTelegramIdentityByVerifiedID(verified *telegramauthapp.Iden
 		if alias == "" || alias == verified.ProviderUserID {
 			continue
 		}
-		identity, err = s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, alias)
+		identity, err = s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, alias)
 		if err != nil || identity != nil {
 			return identity, err
 		}
@@ -118,7 +126,7 @@ func (s *Service) canonicalizeTelegramProviderUserID(verified *telegramauthapp.I
 	if verified == nil || identity == nil || identity.ProviderUserID == verified.ProviderUserID {
 		return false, nil
 	}
-	occupied, err := s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, verified.ProviderUserID)
+	occupied, err := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, verified.ProviderUserID)
 	if err != nil {
 		return false, err
 	}

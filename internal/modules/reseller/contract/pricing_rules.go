@@ -80,29 +80,119 @@ func ApplyMarkupPercent(baseUnit decimal.Decimal, percent decimal.Decimal) decim
 
 func SupplyKey(productID, skuID uint) string { return fmt.Sprintf("%d:%d", productID, skuID) }
 
-// SupplyTerms 在店铺展示、试算和下单时使用同一份上下级价格。二级未获供货时禁止回落到主站价。
-func SupplyTerms(profile *resellerdomain.Profile, product *productdomain.Product, sku *productdomain.ProductSKU) (productcontract.ResellerTerms, decimal.Decimal) {
+// SupplierChain 逐级查找直属上级，拒绝断链、循环、同账号和暂停供货。
+func SupplierChain(profile *resellerdomain.Profile, lookup func(uint) (*resellerdomain.Profile, error)) ([]*resellerdomain.Profile, error) {
+	if profile == nil || profile.ID == 0 || profile.Status != resellerdomain.ProfileStatusActive {
+		return nil, ErrTeamInvalid
+	}
+	seen := map[uint]bool{profile.ID: true}
+	owners := map[uint]bool{profile.UserID: true}
+	var parents []*resellerdomain.Profile
+	for child := profile; child.ParentResellerID != 0; {
+		id := child.ParentResellerID
+		if child.SupplyPaused || seen[id] {
+			return nil, ErrTeamInvalid
+		}
+		parent, err := lookup(id)
+		if err != nil {
+			return nil, err
+		}
+		if parent == nil || parent.ID != id || parent.UserID == 0 || owners[parent.UserID] || !parent.CanRecruit || parent.Status != resellerdomain.ProfileStatusActive {
+			return nil, ErrTeamInvalid
+		}
+		seen[id], owners[parent.UserID] = true, true
+		parents = append(parents, parent)
+		child = parent
+	}
+	return parents, nil
+}
+
+type SupplySource interface {
+	GetProfileByID(uint) (*resellerdomain.Profile, error)
+	ListProductSettingsForPricing(uint, []uint, []uint) ([]resellerdomain.ProductSetting, error)
+}
+
+// LoadSupply 将供货线和上级的下架范围按批加载；同一请求展示、试算、成交共用。
+func LoadSupply(repo SupplySource, profile *resellerdomain.Profile, products, skus []uint) error {
 	if profile.ParentResellerID == 0 {
-		return productcontract.PricesForReseller(product, sku, profile.ID), decimal.Zero
+		return nil
 	}
-	terms := productcontract.PricesForReseller(product, sku, profile.ParentResellerID)
-	upstream := terms.Supply
-	terms.Supply = decimal.Zero
-	terms.CustomSupply = true
-	if profile.SupplyPaused || !upstream.IsPositive() || upstream.LessThan(terms.Cost) {
-		return terms, upstream
+	parents, err := SupplierChain(profile, repo.GetProfileByID)
+	if err != nil {
+		return err
 	}
-	price := profile.SupplyPrices[SupplyKey(product.ID, 0)]
-	if sku != nil {
-		if v, ok := profile.SupplyPrices[SupplyKey(product.ID, sku.ID)]; ok {
-			price = v
+	profile.Suppliers = parents
+	profile.HiddenSupply = map[string]bool{}
+	for _, parent := range parents {
+		rows, err := repo.ListProductSettingsForPricing(parent.ID, products, skus)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if !row.IsListed {
+				profile.HiddenSupply[SupplyKey(row.ProductID, row.SKUID)] = true
+			}
 		}
 	}
-	value, err := decimal.NewFromString(price)
-	if err == nil && value.GreaterThanOrEqual(upstream) && value.Equal(value.Round(2)) {
-		terms.Supply = value
+	return nil
+}
+
+// SupplyCosts 返回逐级拿货价，顺序为销售方、直属上级、再上级……。固定价优先，未设置的百分比不等于零加价。
+func SupplyCosts(profile *resellerdomain.Profile, product *productdomain.Product, sku *productdomain.ProductSKU) (productcontract.ResellerTerms, []decimal.Decimal) {
+	if profile.ParentResellerID == 0 {
+		t := productcontract.PricesForReseller(product, sku, profile.ID)
+		return t, []decimal.Decimal{t.Supply}
 	}
-	return terms, upstream
+	n := len(profile.Suppliers)
+	if n == 0 || profile.SupplyPaused {
+		return productcontract.ResellerTerms{}, nil
+	}
+	terms := productcontract.PricesForReseller(product, sku, profile.Suppliers[n-1].ID)
+	costs := make([]decimal.Decimal, n+1)
+	costs[n] = terms.Supply
+	terms.Supply, terms.CustomSupply = decimal.Zero, true
+	key := SupplyKey(product.ID, 0)
+	if !costs[n].IsPositive() || costs[n].LessThan(terms.Cost) || profile.HiddenSupply[key] || (sku != nil && profile.HiddenSupply[SupplyKey(product.ID, sku.ID)]) {
+		return terms, nil
+	}
+	for i := n - 1; i >= 0; i-- {
+		child := profile
+		if i > 0 {
+			child = profile.Suppliers[i-1]
+		}
+		raw := child.SupplyPrices[key]
+		if sku != nil {
+			if price, ok := child.SupplyPrices[SupplyKey(product.ID, sku.ID)]; ok {
+				raw = price
+			}
+		}
+		var next decimal.Decimal
+		if raw != "" {
+			price, err := decimal.NewFromString(raw)
+			if err != nil || !price.Equal(price.Round(2)) {
+				return terms, nil
+			}
+			next = price
+		} else if child.SupplyMarkupPercent != nil && !child.SupplyMarkupPercent.Decimal.IsNegative() {
+			next = ApplyMarkupPercent(costs[i+1], child.SupplyMarkupPercent.Decimal)
+		} else {
+			return terms, nil
+		}
+		if next.LessThan(costs[i+1]) || next.GreaterThanOrEqual(decimal.New(1, 18)) {
+			return terms, nil
+		}
+		costs[i] = next
+	}
+	terms.Supply = costs[0]
+	return terms, costs
+}
+
+func SupplyTerms(profile *resellerdomain.Profile, product *productdomain.Product, sku *productdomain.ProductSKU) (productcontract.ResellerTerms, decimal.Decimal) {
+	terms, costs := SupplyCosts(profile, product, sku)
+	if len(costs) > 1 {
+		return terms, costs[1]
+	}
+	return terms, decimal.Zero
 }
 
 func Quote(profile *resellerdomain.Profile, productSetting, skuSetting *resellerdomain.ProductSetting, terms productcontract.ResellerTerms) (decimal.Decimal, PricingRule, error) {

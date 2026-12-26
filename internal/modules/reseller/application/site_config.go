@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"html"
 	"net/mail"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
@@ -29,6 +31,11 @@ type ResellerAnnouncementInput struct {
 	Type    string             `json:"type"`
 	Title   LocalizedTextInput `json:"title"`
 	Content LocalizedTextInput `json:"content"`
+}
+
+type ResellerLegalInput struct {
+	Terms   LocalizedTextInput `json:"terms"`
+	Privacy LocalizedTextInput `json:"privacy"`
 }
 
 type ResellerSupportInput struct {
@@ -60,6 +67,7 @@ type ResellerSiteConfigInput struct {
 	Logo         string                    `json:"logo"`
 	Favicon      string                    `json:"favicon"`
 	Announcement ResellerAnnouncementInput `json:"announcement"`
+	Legal        ResellerLegalInput        `json:"legal"`
 	Support      ResellerSupportInput      `json:"support"`
 	SEO          ResellerSEOInput          `json:"seo"`
 	FooterLinks  []ResellerFooterLinkInput `json:"footer_links"`
@@ -189,6 +197,20 @@ func normalizeResellerAnnouncement(input ResellerAnnouncementInput) jsonmap.JSON
 	}
 }
 
+func normalizeResellerLegal(input ResellerLegalInput) (jsonmap.JSON, error) {
+	// 协议不能像普通文案一样静默截断。
+	const maxChars = 50000
+	for _, lang := range constants.SupportedLocales {
+		if utf8.RuneCountInString(input.Terms[lang]) > maxChars || utf8.RuneCountInString(input.Privacy[lang]) > maxChars {
+			return nil, resellercontract.ErrSiteConfigInvalid
+		}
+	}
+	return jsonmap.JSON{
+		"terms":   normalizeResellerLocalizedText(input.Terms, 0),
+		"privacy": normalizeResellerLocalizedText(input.Privacy, 0),
+	}, nil
+}
+
 func normalizeResellerSEO(input ResellerSEOInput) (jsonmap.JSON, error) {
 	image, err := validateHTTPOrUploadPath(input.DefaultOGImage)
 	if err != nil {
@@ -246,6 +268,10 @@ func (s *SiteConfigService) buildModel(resellerID uint, input ResellerSiteConfig
 	if err != nil {
 		return nil, newResellerFieldError("image")
 	}
+	legal, err := normalizeResellerLegal(input.Legal)
+	if err != nil {
+		return nil, err
+	}
 	support, err := NormalizeResellerSupport(input.Support)
 	if err != nil {
 		return nil, err
@@ -268,6 +294,7 @@ func (s *SiteConfigService) buildModel(resellerID uint, input ResellerSiteConfig
 		Logo:             logo,
 		Favicon:          favicon,
 		AnnouncementJSON: normalizeResellerAnnouncement(input.Announcement),
+		LegalJSON:        legal,
 		SupportJSON:      support,
 		SEOJSON:          seo,
 		FooterLinksJSON:  footerLinks,
@@ -364,9 +391,10 @@ func (s *SiteConfigService) ApplyPublicConfigOverlay(ctx context.Context, tenant
 	}
 	resellerID := *tenant.ResellerID
 	out["tenant"] = map[string]interface{}{
-		"mode":           "reseller",
-		"host":           tenant.Host,
-		"primary_domain": tenant.PrimaryDomain,
+		"mode":                 "reseller",
+		"independent_accounts": tenant.IndependentAccounts,
+		"host":                 tenant.Host,
+		"primary_domain":       tenant.PrimaryDomain,
 	}
 	// 主站的统计/客服等自定义脚本不能在白标分销站上运行，否则主站能看到分销站顾客
 	out["scripts"] = []interface{}{}
@@ -374,7 +402,7 @@ func (s *SiteConfigService) ApplyPublicConfigOverlay(ctx context.Context, tenant
 	if strings.TrimSpace(brandHost) == "" {
 		brandHost = tenant.PrimaryDomain
 	}
-	// 先清空主站品牌和内容，再叠加分站配置。登录方式与注册协议沿用统一账号设置。
+	// 先清空主站品牌和内容，再叠加分站配置。保留统一登录方式和未被覆盖的协议。
 	fallback := mailbrand.ResellerFallback(brandHost)
 	out["brand"] = map[string]interface{}{"site_name": fallback.SiteName, "site_url": fallback.SiteURL}
 	out["seo"] = map[string]interface{}{}
@@ -448,9 +476,9 @@ func footerItemsFromEnvelope(raw jsonmap.JSON) []interface{} {
 	return make([]interface{}, 0)
 }
 
-// resellerAnnouncementLocalizedMap 兼容两种载体：DB 反序列化后的 map[string]interface{}
+// resellerLocalizedMap 兼容两种载体：DB 反序列化后的 map[string]interface{}
 // 与 Upsert 后内存对象里的 jsonmap.JSON。
-func resellerAnnouncementLocalizedMap(raw interface{}) map[string]interface{} {
+func resellerLocalizedMap(raw interface{}) map[string]interface{} {
 	switch typed := raw.(type) {
 	case map[string]interface{}:
 		return typed
@@ -468,11 +496,11 @@ func applyResellerAnnouncementToPublicConfig(out map[string]interface{}, raw jso
 	if !parseOverlayBool(raw["enabled"]) {
 		return
 	}
-	content := resellerAnnouncementLocalizedMap(raw["content"])
+	content := resellerLocalizedMap(raw["content"])
 	if !hasAnnouncementContent(content) {
 		return
 	}
-	title := resellerAnnouncementLocalizedMap(raw["title"])
+	title := resellerLocalizedMap(raw["title"])
 	annType, _ := raw["type"].(string)
 	if annType == "" {
 		annType = "info"
@@ -482,6 +510,26 @@ func applyResellerAnnouncementToPublicConfig(out map[string]interface{}, raw jso
 		"title":   title,
 		"content": content,
 		"version": announcementVersion(annType, title, content),
+	}
+}
+
+// 两份协议分别继承。只要某份有分站译文，缺失语言就回退到该分站的其他译文。
+func applyResellerLegalToPublicConfig(out map[string]interface{}, raw jsonmap.JSON) {
+	legal := resellerLocalizedMap(out["legal"])
+	lineBreaks := strings.NewReplacer("\r\n", "<br>", "\r", "<br>", "\n", "<br>")
+	for _, key := range []string{"terms", "privacy"} {
+		content := resellerLocalizedMap(raw[key])
+		localized := map[string]interface{}{}
+		for _, lang := range constants.SupportedLocales {
+			if text, ok := content[lang].(string); ok && strings.TrimSpace(text) != "" {
+				// 公开配置沿用主站的 HTML 接口，分站仅允许纯文本和换行。
+				localized[lang] = lineBreaks.Replace(html.EscapeString(text))
+			}
+		}
+		if len(localized) > 0 {
+			legal[key] = localized
+			out["legal"] = legal
+		}
 	}
 }
 
@@ -522,6 +570,7 @@ func applyResellerSiteConfigToPublicConfig(out map[string]interface{}, cfg *rese
 	// leaks into a white-label site; an enabled one is emitted in the same
 	// {type,title,content,version} shape the storefront expects (see GetActiveHomeAnnouncement).
 	applyResellerAnnouncementToPublicConfig(out, cfg.AnnouncementJSON)
+	applyResellerLegalToPublicConfig(out, cfg.LegalJSON)
 	if len(cfg.FooterLinksJSON) > 0 {
 		out["footer_links"] = footerItemsFromEnvelope(cfg.FooterLinksJSON)
 	}

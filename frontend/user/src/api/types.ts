@@ -282,6 +282,10 @@ export interface ResellerSiteConfigPayload {
         title: ResellerLocalizedText
         content: ResellerLocalizedText
     }
+    legal?: {
+        terms: ResellerLocalizedText
+        privacy: ResellerLocalizedText
+    }
     support?: {
         telegram?: string
         whatsapp?: string

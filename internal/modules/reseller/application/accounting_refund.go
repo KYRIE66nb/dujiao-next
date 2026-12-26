@@ -94,68 +94,141 @@ func (s *AccountingLedgerService) HandleRefundDeduct(
 		return nil
 	}
 	var childRefunds map[uint]decimal.Decimal
-	if snapshot.ParentResellerID != 0 {
+	// 只有未记录子订单 ID 的旧快照才无法归属明细。直属店也按实际退款行冲抵。
+	items, _ := snapshot.PricingSnapshotJSON["items"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		if uintFromOrderSnapshotValue(item["child_order_id"]) == 0 {
+			continue
+		}
 		childRefunds, err = store.ChildRefundTotals(order.ID)
 		if err != nil {
 			return err
 		}
+		if refundRecord.OrderID != 0 && refundRecord.OrderID != order.ID && !childRefunds[refundRecord.OrderID].IsPositive() {
+			return resellercontract.ErrLedgerInvalidSnapshot
+		}
+		break
 	}
+	total := snapshot.ResellerAmount.Decimal
+	if !total.IsPositive() {
+		total = order.TotalAmount.Decimal
+	}
+	targets, err := refundTargets(snapshot, childRefunds, total, refundedBefore.Add(refundAmount))
+	if err != nil {
+		return err
+	}
+	index := 0
 	return forEachPayee(snapshot, func(payee *resellerdomain.OrderSnapshot, suffix string) error {
-		return s.deductPayeeRefund(store, order, refundRecord, refundedBefore, payee, suffix, childRefunds)
+		if index >= len(targets) {
+			return resellercontract.ErrLedgerInvalidSnapshot
+		}
+		target := targets[index]
+		index++
+		return s.deductPayeeRefund(store, order, refundRecord, refundedBefore, payee, suffix, childRefunds, target)
 	})
 }
 
-// 两级合计先按累计退款比例取整，再分配到各级，避免两个半分各扣一分。
-func splitReversal(up, down, sale, refunded decimal.Decimal) (decimal.Decimal, decimal.Decimal) {
-	combined := up.Add(down)
-	if combined.IsZero() {
-		return decimal.Zero, decimal.Zero
+// 对累计应扣总额只取整一次，按上级到销售方的固定顺序分配，余数留给后续收款人。
+// 每一步分出的金额和剩余金额都随累计退款单调不减，且总额守恒。
+func splitReversal(profits []decimal.Decimal, sale, refunded decimal.Decimal) []decimal.Decimal {
+	parts := make([]decimal.Decimal, len(profits))
+	total := decimal.Sum(decimal.Zero, profits...)
+	target := total.Mul(refunded).DivRound(sale, 2)
+	for i, profit := range profits {
+		if total.IsZero() {
+			break
+		}
+		parts[i] = target.Mul(profit).DivRound(total, 2)
+		target = target.Sub(parts[i])
+		total = total.Sub(profit)
 	}
-	target := combined.Mul(refunded).DivRound(sale, 2)
-	supplier := target.Mul(up).DivRound(combined, 2)
-	return supplier, target.Sub(supplier)
+	return parts
 }
 
-// 按子单退回该行的实际价差；没有指定商品的主单退款在剩余货款中按比例分摊。
-func refundTarget(snapshot *resellerdomain.OrderSnapshot, children map[uint]decimal.Decimal, total, refunded, profit decimal.Decimal, parent bool) (decimal.Decimal, error) {
+// 旧两级快照沿用原字段；多级按每件商品当时的价差计算，不读取今天的上级关系。
+func refundProfits(s *resellerdomain.OrderSnapshot, item map[string]any, idx int) ([]decimal.Decimal, error) {
+	values := make([]decimal.Decimal, 0, len(s.Shares)+2)
+	if len(s.Shares) > 0 {
+		for i := len(s.Shares) - 1; i >= 0; i-- {
+			share := s.Shares[i]
+			v := share.ProfitAmount.Decimal
+			if item != nil {
+				if idx >= len(share.ItemProfits) {
+					return nil, resellercontract.ErrLedgerInvalidSnapshot
+				}
+				n, err := decimal.NewFromString(share.ItemProfits[idx])
+				if err != nil || n.IsNegative() {
+					return nil, resellercontract.ErrLedgerInvalidSnapshot
+				}
+				v = n
+			}
+			values = append(values, v)
+		}
+	} else if s.ParentResellerID != 0 {
+		v := s.ParentProfitAmount.Decimal
+		if item != nil {
+			v = decimalFromSnapshotValue(item["parent_profit_amount"])
+		}
+		values = append(values, v)
+	}
+	v := s.ProfitAmount.Decimal
+	if item != nil {
+		v = decimalFromSnapshotValue(item["profit_amount"])
+	}
+	return append(values, v), nil
+}
+
+func refundTargets(s *resellerdomain.OrderSnapshot, children map[uint]decimal.Decimal, total, refunded decimal.Decimal) ([]decimal.Decimal, error) {
+	profits, err := refundProfits(s, nil, 0)
+	if err != nil || !total.IsPositive() {
+		return nil, resellercontract.ErrLedgerInvalidSnapshot
+	}
 	if refunded.GreaterThanOrEqual(total) {
-		return profit, nil
+		return profits, nil
 	}
-	if snapshot.ParentResellerID == 0 {
-		return profit.Mul(refunded).DivRound(total, 2), nil
+	if len(children) == 0 {
+		return splitReversal(profits, total, refunded), nil
 	}
-	up := snapshot.ParentProfitAmount.Decimal
-	down := total.Sub(snapshot.BaseAmount.Decimal)
-	items, _ := snapshot.PricingSnapshotJSON["items"].([]interface{})
-	allocated, reversedUp, reversedDown := decimal.Zero, decimal.Zero, decimal.Zero
-	matched := 0
-	for _, raw := range items {
-		item, _ := raw.(map[string]interface{})
-		amount, ok := children[uintFromOrderSnapshotValue(item["child_order_id"])]
+	items, _ := s.PricingSnapshotJSON["items"].([]interface{})
+	targets := make([]decimal.Decimal, len(profits))
+	allocated := decimal.Zero
+	seen := map[uint]bool{}
+	for i, raw := range items {
+		item, _ := raw.(map[string]any)
+		id := uintFromOrderSnapshotValue(item["child_order_id"])
+		amount, ok := children[id]
 		if !ok {
 			continue
 		}
 		sale := decimalFromSnapshotValue(item["reseller_total_amount"])
-		if !sale.IsPositive() || amount.GreaterThan(sale) {
-			return decimal.Zero, resellercontract.ErrLedgerInvalidSnapshot
+		if seen[id] || !sale.IsPositive() || amount.GreaterThan(sale) {
+			return nil, resellercontract.ErrLedgerInvalidSnapshot
 		}
-		a, b := splitReversal(decimalFromSnapshotValue(item["parent_profit_amount"]), decimalFromSnapshotValue(item["profit_amount"]), sale, amount)
-		reversedUp = reversedUp.Add(a)
-		reversedDown = reversedDown.Add(b)
+		seen[id] = true
+		line, err := refundProfits(s, item, i)
+		if err != nil {
+			return nil, err
+		}
+		for j, v := range splitReversal(line, sale, amount) {
+			targets[j] = targets[j].Add(v)
+			profits[j] = profits[j].Sub(v)
+			if profits[j].IsNegative() {
+				return nil, resellercontract.ErrLedgerInvalidSnapshot
+			}
+		}
 		allocated = allocated.Add(amount)
-		matched++
 	}
-	if matched != len(children) || allocated.GreaterThan(refunded) || reversedUp.GreaterThan(up) || reversedDown.GreaterThan(down) {
-		return decimal.Zero, resellercontract.ErrLedgerInvalidSnapshot
+	if len(seen) != len(children) || allocated.GreaterThan(refunded) {
+		return nil, resellercontract.ErrLedgerInvalidSnapshot
 	}
-	a, b := splitReversal(up.Sub(reversedUp), down.Sub(reversedDown), total.Sub(allocated), refunded.Sub(allocated))
-	if parent {
-		return reversedUp.Add(a), nil
+	for j, v := range splitReversal(profits, total.Sub(allocated), refunded.Sub(allocated)) {
+		targets[j] = targets[j].Add(v)
 	}
-	return reversedDown.Add(b), nil
+	return targets, nil
 }
 
-func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.AccountingLedgerStore, order *orderdomain.Order, refundRecord *orderdomain.OrderRefundRecord, refundedBefore decimal.Decimal, snapshot *resellerdomain.OrderSnapshot, suffix string, childRefunds map[uint]decimal.Decimal) error {
+func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.AccountingLedgerStore, order *orderdomain.Order, refundRecord *orderdomain.OrderRefundRecord, refundedBefore decimal.Decimal, snapshot *resellerdomain.OrderSnapshot, suffix string, childRefunds map[uint]decimal.Decimal, target decimal.Decimal) error {
 	refundAmount := refundRecord.Amount.Decimal.Round(2)
 	profit := snapshot.ProfitAmount.Decimal.Round(2)
 	if profit.LessThanOrEqual(decimal.Zero) {
@@ -209,10 +282,6 @@ func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.Accou
 		return nil
 	}
 	ratio := refundAmount.Div(orderAmount)
-	target, err := refundTarget(snapshot, childRefunds, orderAmount, refundedBefore.Add(refundAmount), profit, suffix != "")
-	if err != nil {
-		return err
-	}
 	deduct := target.Sub(deductedSoFar.Abs())
 	if fullyRefunded || deduct.GreaterThan(remainingProfit) {
 		deduct = remainingProfit
@@ -228,8 +297,9 @@ func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.Accou
 		OrderAmount:    orderAmount.StringFixed(2),
 		Items:          make([]refundAllocationItem, 0),
 	}
+	var supplyRefund string
 	if rawItems, ok := snapshot.PricingSnapshotJSON["items"].([]interface{}); ok {
-		for _, raw := range rawItems {
+		for itemIndex, raw := range rawItems {
 			itemMap, ok := raw.(map[string]interface{})
 			if !ok {
 				continue
@@ -239,7 +309,24 @@ func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.Accou
 			}
 			itemProfit := decimalFromSnapshotValue(itemMap["profit_amount"])
 			if suffix != "" {
+				// 子单的供货金额等于该行成交额扣除销售方和本级以下各级的价差。
+				sale := decimalFromSnapshotValue(itemMap["reseller_total_amount"])
+				supply := sale.Sub(itemProfit)
 				itemProfit = decimalFromSnapshotValue(itemMap["parent_profit_amount"])
+				for _, share := range snapshot.Shares {
+					if share.ResellerID == snapshot.ResellerID {
+						itemProfit = decimalFromSnapshotValue(share.ItemProfits[itemIndex])
+						break
+					}
+					supply = supply.Sub(decimalFromSnapshotValue(share.ItemProfits[itemIndex]))
+				}
+				if len(childRefunds) > 0 && refundRecord.OrderID != order.ID && sale.IsPositive() && supply.IsPositive() {
+					after := childRefunds[refundRecord.OrderID]
+					before := after.Sub(refundAmount)
+					if !before.IsNegative() {
+						supplyRefund = supply.Mul(after).DivRound(sale, 2).Sub(supply.Mul(before).DivRound(sale, 2)).StringFixed(2)
+					}
+				}
 			}
 			itemDeduct := itemProfit.Mul(allocRatio).Round(2)
 			if len(childRefunds) > 0 && refundRecord.OrderID != order.ID {
@@ -297,6 +384,9 @@ func (s *AccountingLedgerService) deductPayeeRefund(store resellercontract.Accou
 		SupplyIncome:   suffix != "",
 		CreatedAt:      now,
 		UpdatedAt:      now,
+	}
+	if supplyRefund != "" {
+		entry.MetadataJSON["supply_refund_amount"] = supplyRefund
 	}
 	_, err = store.CreateLedgerEntryIfNotExists(entry)
 	if err != nil {

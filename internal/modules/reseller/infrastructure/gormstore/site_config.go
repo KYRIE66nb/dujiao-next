@@ -35,6 +35,7 @@ func (r *Store) UpsertSiteConfig(input resellerdomain.SiteConfig) (*resellerdoma
 	existing.Logo = input.Logo
 	existing.Favicon = input.Favicon
 	existing.AnnouncementJSON = input.AnnouncementJSON
+	existing.LegalJSON = input.LegalJSON
 	existing.SupportJSON = input.SupportJSON
 	existing.SEOJSON = input.SEOJSON
 	existing.FooterLinksJSON = input.FooterLinksJSON
@@ -111,7 +112,7 @@ func (r *Store) ListSiteConfigs(filter resellercontract.SiteConfigListFilter) ([
 		return nil, 0, err
 	}
 	if err := applyPagination(query.Session(&gorm.Session{}), filter.Page, filter.PageSize).
-		Select("p.id AS reseller_id, c.id, c.site_name, c.logo, c.favicon, c.announcement_json, c.support_json, c.seo_json, c.footer_links_json, c.nav_config_json, c.theme_json, c.created_at, c.updated_at").
+		Select("p.id AS reseller_id, c.id, c.site_name, c.logo, c.favicon, c.announcement_json, c.legal_json, c.support_json, c.seo_json, c.footer_links_json, c.nav_config_json, c.theme_json, c.created_at, c.updated_at").
 		Order("p.id DESC").
 		Find(&rows).Error; err != nil {
 		return nil, 0, err

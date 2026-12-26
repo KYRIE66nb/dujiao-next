@@ -16,6 +16,7 @@ import (
 	userstore "github.com/dujiao-next/internal/modules/identity/user/infrastructure/gormstore"
 	userauthapp "github.com/dujiao-next/internal/modules/identity/userauth/application"
 	userauthtransport "github.com/dujiao-next/internal/modules/identity/userauth/transport/http"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
 	settingscontract "github.com/dujiao-next/internal/modules/settings/contract"
 	settingsstore "github.com/dujiao-next/internal/modules/settings/infrastructure/gormstore"
@@ -57,6 +58,7 @@ func TestPublicVerifyCodeRespectsTelegramSetting(t *testing.T) {
 		storedSetting       string
 		telegramUnavailable bool
 		registered          bool
+		independentSite     bool
 		wantCode            int
 		wantSent            int
 	}{
@@ -65,6 +67,7 @@ func TestPublicVerifyCodeRespectsTelegramSetting(t *testing.T) {
 		{name: "persisted disable overrides runtime", purpose: constants.VerifyPurposeTelegramBind, runtimeEnabled: true, storedSetting: "disabled", registered: true, wantCode: response.CodeForbidden},
 		{name: "normalized purpose cannot bypass disable", purpose: "  TELEGRAM_BIND ", registered: true, wantCode: response.CodeForbidden},
 		{name: "runtime enabled", purpose: constants.VerifyPurposeTelegramBind, runtimeEnabled: true, registered: true, wantCode: response.CodeOK, wantSent: 1},
+		{name: "bot cannot consume independent site codes", purpose: "  TELEGRAM_BIND ", independentSite: true, runtimeEnabled: true, registered: true, wantCode: response.CodeBadRequest},
 		{name: "persisted enable overrides runtime", purpose: constants.VerifyPurposeTelegramBind, storedSetting: "enabled", registered: true, wantCode: response.CodeOK, wantSent: 1},
 		{name: "unreadable telegram setting", purpose: constants.VerifyPurposeTelegramBind, runtimeEnabled: true, telegramUnavailable: true, registered: true, wantCode: response.CodeInternal},
 		{name: "registration remains available", purpose: constants.VerifyPurposeRegister, wantCode: response.CodeOK, wantSent: 1},
@@ -85,9 +88,16 @@ func TestPublicVerifyCodeRespectsTelegramSetting(t *testing.T) {
 				t.Fatal(err)
 			}
 			const email = "owner@example.com"
+			tenant := resellercontract.MainTenantContext("shop.example.test")
+			if tt.independentSite {
+				tenant = resellercontract.ResellerTenantContext("store.example.test", 7, 70, "store.example.test")
+				tenant.IndependentAccounts = true
+			}
+			ctx := resellercontract.WithTenantContext(t.Context(), tenant)
 			if tt.registered {
 				if err := db.Create(&userdomain.User{
-					Email: email, PasswordHash: "unused", Status: constants.UserStatusActive,
+					SiteResellerID: resellercontract.RequestAccountSiteID(ctx),
+					Email:          email, PasswordHash: "unused", Status: constants.UserStatusActive,
 				}).Error; err != nil {
 					t.Fatal(err)
 				}
@@ -116,7 +126,7 @@ func TestPublicVerifyCodeRespectsTelegramSetting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/send-verify-code", strings.NewReader(string(body)))
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/auth/send-verify-code", strings.NewReader(string(body)))
 			req.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, req)

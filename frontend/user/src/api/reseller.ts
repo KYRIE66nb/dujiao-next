@@ -10,14 +10,18 @@ import type {
     ResellerWithdrawApplyPayload,
 } from './types'
 
+export type TeamReviewAction = 'approve' | 'reject' | 'disable' | 'restore'
+
 export const resellerAPI = {
     storeEnrollment: () => userApi.get('/store-enrollment'),
     applyAtStore: (reason: string) => userApi.post('/store-enrollment', { reason }),
     managementProfile: () => userApi.get('/reseller/profile'),
     members: (page = 1) => userApi.get('/reseller/members', { params: { page, page_size: 20 } }),
     team: (page = 1) => userApi.get('/reseller/team', { params: { page } }),
+    reviewTeamMember: (id: number, action: TeamReviewAction, reason: string) =>
+        userApi.post(`/reseller/team/${id}/review`, { action, reason }),
     supplyOrders: (id: number, page = 1) => userApi.get(`/reseller/team/${id}/orders`, { params: { page } }),
-    setSupply: (id: number, data: { paused: boolean } | { product_id: number; sku_id: number; price: string }) =>
+    setSupply: (id: number, data: { paused: boolean } | { markup_percent: string } | { product_id: number; sku_id: number; price: string }) =>
         userApi.put(`/reseller/team/${id}/supply`, data),
     withdrawalPolicy: () => userApi.get('/reseller/withdrawal-policy'),
     updateOrderEmail: (enabled: boolean) => userApi.put('/reseller/profile/order-email', { enabled }),

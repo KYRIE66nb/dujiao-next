@@ -52,15 +52,14 @@ func (r *DomainResolver) ResolveHost(ctx context.Context, rawHost string) (resel
 	if r == nil || !r.cfg.Enabled {
 		return resellercontract.MainTenantContext(host), nil
 	}
-	if host == "" {
-		return resellercontract.MainTenantContext(host), nil
-	}
-	if _, ok := r.mainHosts[host]; ok {
-		return resellercontract.MainTenantContext(host), nil
+	if _, ok := r.mainHosts[host]; ok || host == "" {
+		tenant := resellercontract.MainTenantContext(host)
+		tenant.IndependentAccounts = r.cfg.IndependentAccounts
+		return tenant, nil
 	}
 	var cached cache.ResellerDomainCacheValue
 	if hit, err := cache.GetResellerDomain(ctx, host, &cached); err == nil && hit {
-		return resellercontract.ResellerTenantContext(host, cached.ResellerID, cached.ResellerUserID, cached.PrimaryDomain), nil
+		return r.resellerTenant(host, cached), nil
 	}
 	if hit, err := cache.GetResellerDomainNotFound(ctx, host); err == nil && hit {
 		return resellercontract.UnavailableTenantContext(host, DomainUnavailableNotFound), nil
@@ -86,5 +85,14 @@ func (r *DomainResolver) ResolveHost(ctx context.Context, rawHost string) (resel
 		VerificationStatus: domain.VerificationStatus,
 	}
 	_ = cache.SetResellerDomain(ctx, host, value)
-	return resellercontract.ResellerTenantContext(host, domain.ResellerID, domain.Profile.UserID, primaryDomain), nil
+	return r.resellerTenant(host, value), nil
+}
+
+func (r *DomainResolver) resellerTenant(host string, value cache.ResellerDomainCacheValue) resellercontract.TenantContext {
+	if value.ResellerID == 0 {
+		return resellercontract.UnavailableTenantContext(host, DomainUnavailableNotFound)
+	}
+	tenant := resellercontract.ResellerTenantContext(host, value.ResellerID, value.ResellerUserID, value.PrimaryDomain)
+	tenant.IndependentAccounts = r.cfg.IndependentAccounts
+	return tenant
 }

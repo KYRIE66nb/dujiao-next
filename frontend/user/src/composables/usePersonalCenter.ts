@@ -76,7 +76,7 @@ export function usePersonalCenter(sectionGetter: () => PersonalSection) {
   }
   const visibleSectionItems = computed(() => {
     return filterVisiblePersonalSections(sectionItems, {
-      isResellerTenant: appStore.isResellerTenant,
+      mode: appStore.tenantMode,
       canAccessResellerConsole: appStore.canAccessResellerConsole,
       canApplyAtStore: enrollment.value?.visible,
     })
@@ -95,7 +95,8 @@ export function usePersonalCenter(sectionGetter: () => PersonalSection) {
   })
 
   const switchSection = (section: PersonalSection) => {
-    router.push(sectionRouteMap[section])
+    const manageStore = section === 'reseller' && appStore.hasIndependentAccounts && enrollment.value?.status === 'active'
+    router.push(manageStore ? '/reseller' : sectionRouteMap[section])
   }
 
   const statusLabel = (status?: string) => orderStatusLabel(t, status)

@@ -557,6 +557,7 @@ export interface AdminOrderRefund {
 // --- User ---
 export interface AdminUser {
   id: number
+  site_reseller_id: number
   email: string
   display_name: string
   nickname?: string
@@ -875,6 +876,8 @@ export interface AdminResellerProfileRef {
 
 export interface AdminResellerProfile {
   parent_reseller_id?: number
+  supply_markup_percent: string | null
+  reviewed_by_parent_id: number
   can_recruit?: boolean
   supply_paused?: boolean
   id: number
@@ -924,6 +927,10 @@ export interface AdminResellerSiteConfigPayload {
     title?: AdminResellerLocalizedText
     content?: AdminResellerLocalizedText
   }
+  legal?: {
+    terms?: AdminResellerLocalizedText
+    privacy?: AdminResellerLocalizedText
+  }
   support?: {
     telegram?: string
     whatsapp?: string
@@ -950,7 +957,7 @@ export interface AdminResellerSiteConfigPayload {
   }
 }
 
-export interface AdminResellerSiteConfig extends Required<Pick<AdminResellerSiteConfigPayload, 'announcement' | 'support' | 'seo' | 'nav_config'>> {
+export interface AdminResellerSiteConfig extends Required<Pick<AdminResellerSiteConfigPayload, 'announcement' | 'legal' | 'support' | 'seo' | 'nav_config'>> {
   id: number
   reseller_id: number
   configured: boolean

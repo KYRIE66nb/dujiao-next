@@ -323,11 +323,35 @@ func applyTenantScope(query *gorm.DB, scope ordercontract.TenantScope) *gorm.DB 
 	return query.Where("orders.reseller_id = ?", *scope.ResellerID)
 }
 
+// 独立模式下原有账号都在主站。按原账号 ID 保留历史订单的访问权，不按邮箱关联。
+// 子站仍须匹配订单站点及账号归属。游客始终使用 applyTenantScope。
+func applyUserTenantScope(query *gorm.DB, scope ordercontract.TenantScope, userID uint) *gorm.DB {
+	if userID == 0 {
+		return query.Where("1 = 0")
+	}
+	query = query.Where("orders.user_id = ?", userID)
+	if scope.IndependentAccounts {
+		var siteID uint
+		if scope.ResellerID != nil {
+			siteID = *scope.ResellerID
+		}
+		query = query.Where("EXISTS (SELECT 1 FROM users WHERE id = ? AND site_reseller_id = ? AND deleted_at IS NULL)", userID, siteID)
+		if scope.ResellerID == nil {
+			return query
+		}
+	}
+	return applyTenantScope(query, scope)
+}
+
+func (r *Store) withUserChildren(query *gorm.DB, userID uint) *gorm.DB {
+	return r.withChildren(query).Preload("Children", "deleted_at IS NULL AND user_id = ?", userID)
+}
+
 // GetByIDAndUserScoped 获取用户订单详情，并强制限定当前前台租户范围。
 func (r *Store) GetByIDAndUserScoped(id uint, userID uint, scope ordercontract.TenantScope) (*orderdomain.Order, error) {
 	var order orderdomain.Order
-	query := r.withChildren(r.db)
-	query = applyTenantScope(query.Where("id = ? AND user_id = ? AND parent_id IS NULL", id, userID), scope)
+	query := r.withUserChildren(r.db, userID)
+	query = applyUserTenantScope(query.Where("id = ? AND parent_id IS NULL", id), scope, userID)
 	if err := query.First(&order).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -340,8 +364,8 @@ func (r *Store) GetByIDAndUserScoped(id uint, userID uint, scope ordercontract.T
 // GetByOrderNoAndUserScoped 按订单号获取用户订单详情，并强制限定当前前台租户范围。
 func (r *Store) GetByOrderNoAndUserScoped(orderNo string, userID uint, scope ordercontract.TenantScope) (*orderdomain.Order, error) {
 	var order orderdomain.Order
-	query := r.withChildren(r.db)
-	query = applyTenantScope(query.Where("order_no = ? AND user_id = ? AND parent_id IS NULL", orderNo, userID), scope)
+	query := r.withUserChildren(r.db, userID)
+	query = applyUserTenantScope(query.Where("order_no = ? AND parent_id IS NULL", orderNo), scope, userID)
 	if err := query.First(&order).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -354,8 +378,8 @@ func (r *Store) GetByOrderNoAndUserScoped(orderNo string, userID uint, scope ord
 // GetAnyByOrderNoAndUserScoped 按订单号查找用户订单（不限父/子），并强制限定当前前台租户范围。
 func (r *Store) GetAnyByOrderNoAndUserScoped(orderNo string, userID uint, scope ordercontract.TenantScope) (*orderdomain.Order, error) {
 	var order orderdomain.Order
-	query := r.withChildren(r.db)
-	query = applyTenantScope(query.Where("order_no = ? AND user_id = ?", orderNo, userID), scope)
+	query := r.withUserChildren(r.db, userID)
+	query = applyUserTenantScope(query.Where("order_no = ?", orderNo), scope, userID)
 	if err := query.First(&order).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -576,8 +600,8 @@ func (r *Store) StatsByUser(filter ordercontract.ListFilter) (map[string]int64, 
 // ListByUserScoped 获取用户订单列表，并强制限定当前前台租户范围。
 func (r *Store) ListByUserScoped(filter ordercontract.ListFilter, scope ordercontract.TenantScope) ([]orderdomain.Order, int64, error) {
 	var orders []orderdomain.Order
-	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND user_id = ? AND parent_id IS NULL", filter.UserID)
-	query = applyTenantScope(query, scope)
+	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND parent_id IS NULL")
+	query = applyUserTenantScope(query, scope, filter.UserID)
 
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
@@ -592,7 +616,7 @@ func (r *Store) ListByUserScoped(filter ordercontract.ListFilter, scope ordercon
 	}
 
 	query = gormutil.ApplyPagination(query, filter.Page, filter.PageSize)
-	query = r.withChildren(query)
+	query = r.withUserChildren(query, filter.UserID)
 	if err := query.Order("id desc").Find(&orders).Error; err != nil {
 		return nil, 0, err
 	}
@@ -601,8 +625,8 @@ func (r *Store) ListByUserScoped(filter ordercontract.ListFilter, scope ordercon
 
 // StatsByUserScoped 按状态聚合用户订单数量，并强制限定当前前台租户范围。
 func (r *Store) StatsByUserScoped(filter ordercontract.ListFilter, scope ordercontract.TenantScope) (map[string]int64, error) {
-	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND user_id = ? AND parent_id IS NULL", filter.UserID)
-	query = applyTenantScope(query, scope)
+	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND parent_id IS NULL")
+	query = applyUserTenantScope(query, scope, filter.UserID)
 	if filter.OrderNo != "" {
 		query = query.Where("order_no LIKE ?", "%"+filter.OrderNo+"%")
 	}

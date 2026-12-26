@@ -77,7 +77,7 @@ type User2FATOTPService interface {
 
 // User2FAAuthService 是 2FA 登录完成端口。
 type User2FAAuthService interface {
-	ParseUserChallengeToken(tokenString string) (*UserChallengeClaims, error)
+	ParseUserChallengeToken(ctx context.Context, tokenString string) (*UserChallengeClaims, error)
 	CompleteLoginAfter2FA(ctx context.Context, userID uint, rememberMe bool) (*AuthLoginResult, error)
 	GetUserEmail(userID uint) (string, error)
 }
@@ -272,7 +272,7 @@ func (h *User2FAHandler) VerifyUser2FA(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeBadRequest, "error.totp_code_required", nil)
 		return
 	}
-	claims, err := h.auth.ParseUserChallengeToken(req.ChallengeToken)
+	claims, err := h.auth.ParseUserChallengeToken(c.Request.Context(), req.ChallengeToken)
 	if err != nil {
 		h.recordLogin(c, "", 0, constants.LoginLogStatusFailed, constants.LoginLogFailReasonChallengeInvalid, constants.LoginLogSourceWeb)
 		ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)

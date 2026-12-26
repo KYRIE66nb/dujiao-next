@@ -24,7 +24,7 @@ type ListFilter struct {
 
 // Store is the persistence port for user accounts and their authentication state.
 type Store interface {
-	GetByEmail(string) (*userdomain.User, error)
+	GetByEmail(siteResellerID uint, email string) (*userdomain.User, error)
 	GetByID(uint) (*userdomain.User, error)
 	ListByIDs([]uint) ([]userdomain.User, error)
 	Create(*userdomain.User) error

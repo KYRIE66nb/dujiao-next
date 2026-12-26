@@ -362,3 +362,15 @@ func redirectExchangeFixture(
 	}
 	return service, store, handle
 }
+
+func TestGoogleRedirectRejectsHandoffAcrossAccountModeChange(t *testing.T) {
+	service, store, handle := redirectExchangeFixture(t, GoogleRedirectFlowLogin, 0)
+	handoff := store.handoffs[handle]
+	handoff.Tenant = GoogleRedirectTenant{Host: "store.example.test", HasResellerID: true, ResellerID: 7}
+	store.handoffs[handle] = handoff
+	current := handoff.Tenant
+	current.AccountSiteID = 7
+	if _, err := service.ForSite(7, 7).ExchangeGoogleRedirectLogin(context.Background(), handle, current); !errors.Is(err, ErrGoogleRedirectTenantMismatch) {
+		t.Fatalf("unexpected shared handoff outcome: %v", err)
+	}
+}

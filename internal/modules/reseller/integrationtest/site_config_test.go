@@ -100,13 +100,21 @@ func TestAdminResellerSiteConfigUpdateAndAudit(t *testing.T) {
 	resellerRepo := resellergormstore.New(db)
 	h.ResellerSiteConfigService = resellermodule.NewSiteConfigService(resellerRepo)
 	profile := seedAdminResellerManagementProfile(t, db, resellerdomain.ProfileStatusActive)
-	body := strings.NewReader(`{"site_name":"Admin Edited","support":{"telegram":"https://t.me/admin"}}`)
+	body := strings.NewReader(`{"site_name":"Admin Edited","support":{"telegram":"https://t.me/admin"},"legal":{"privacy":{"en-US":"Store privacy"}}}`)
 	c, recorder := newAdminResellerManagementContext(http.MethodPut, fmt.Sprintf("/admin/resellers/site-configs/%d", profile.ID), body)
 	c.Params = gin.Params{{Key: "reseller_id", Value: fmt.Sprintf("%d", profile.ID)}}
 
 	adminResellerSiteConfigHTTP(h).UpdateSiteConfig(c)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var saved struct {
+		Data struct {
+			Legal resellermodule.ResellerLegalInput
+		}
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &saved); err != nil || saved.Data.Legal.Privacy["en-US"] != "Store privacy" {
+		t.Fatalf("unexpected saved legal content: %s", recorder.Body)
 	}
 	var row resellerdomain.SiteConfig
 	if err := db.Where("reseller_id = ?", profile.ID).First(&row).Error; err != nil {

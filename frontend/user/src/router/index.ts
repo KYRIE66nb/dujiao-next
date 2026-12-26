@@ -343,13 +343,13 @@ const router = createRouter({
 router.beforeEach(async (to, _from, next) => {
     const userAuthStore = useUserAuthStore()
     const appStore = useAppStore()
-    void captureAffiliateFromRoute(to)
 
     // Ensure config is loaded before checking template mode
     if (!appStore.config) {
         await appStore.loadConfig()
     }
 
+    if (appStore.tenantMode === 'main') void captureAffiliateFromRoute(to)
     if (appStore.isResellerTenant && ['blog', 'blog-detail', 'notice', 'about'].includes(String(to.name))) {
         next('/')
         return
@@ -358,11 +358,15 @@ router.beforeEach(async (to, _from, next) => {
         if (!userAuthStore.isAuthenticated) {
             const redirect = encodeURIComponent(to.fullPath)
             next(`/auth/login?redirect=${redirect}`)
+        } else if (appStore.tenantMode !== 'main' && (to.name === 'personal-center-api' || to.name === 'personal-center-affiliate')) {
+            next('/me/orders')
+        } else if (appStore.isResellerTenant && to.name === 'reseller-apply') {
+            // 分站统一走店内申请，直接绑定当前店铺，不显示或提交上级邀请码。
+            next('/me/reseller')
         } else if (to.name === 'personal-center-reseller' && !appStore.isResellerTenant) {
             next(appStore.canAccessResellerConsole ? '/reseller' : '/me/orders')
         } else if (to.meta.resellerConsole && !appStore.canAccessResellerConsole) {
-            const enrollment = to.name === 'reseller-apply' || to.name === 'reseller-dashboard'
-            next(appStore.isResellerTenant && enrollment ? '/me/reseller' : '/me/orders')
+            next(appStore.isResellerTenant && to.name === 'reseller-dashboard' ? '/me/reseller' : '/me/orders')
         } else {
             next()
         }

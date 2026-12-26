@@ -66,7 +66,7 @@ func (s *Service) BindTelegramChannelByEmailCode(input BindTelegramChannelByEmai
 		return nil, nil, 0, err
 	}
 
-	targetUser, err := s.userRepo.GetByEmail(email)
+	targetUser, err := s.userRepo.GetByEmail(s.site.AccountSiteID, email)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -88,7 +88,7 @@ func (s *Service) resolveTelegramChannelIdentity(verified *telegramauthapp.Ident
 		return nil, nil, telegramauthapp.ErrTelegramAuthConfigInvalid
 	}
 
-	identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, verified.ProviderUserID)
+	identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, verified.ProviderUserID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -125,7 +125,7 @@ func (s *Service) provisionTelegramChannelIdentity(verified *telegramauthapp.Ide
 		return user, identity, false, nil
 	}
 
-	placeholderUser, err := s.userRepo.GetByEmail(telegramidentity.BuildPlaceholderEmail(verified.ProviderUserID))
+	placeholderUser, err := s.userRepo.GetByEmail(s.site.AccountSiteID, telegramidentity.BuildPlaceholderEmail(verified.ProviderUserID))
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -154,6 +154,7 @@ func (s *Service) provisionTelegramChannelIdentity(verified *telegramauthapp.Ide
 	}
 
 	identity = &externalidentitydomain.Identity{
+		SiteResellerID: s.site.AccountSiteID,
 		UserID:         user.ID,
 		Provider:       verified.Provider,
 		ProviderUserID: verified.ProviderUserID,
@@ -164,7 +165,7 @@ func (s *Service) provisionTelegramChannelIdentity(verified *telegramauthapp.Ide
 		UpdatedAt:      time.Now(),
 	}
 	if err := s.userOAuthIdentityRepo.Create(identity); err != nil {
-		existing, getErr := s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, verified.ProviderUserID)
+		existing, getErr := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, verified.ProviderUserID)
 		if getErr != nil {
 			return nil, nil, false, err
 		}
@@ -198,7 +199,7 @@ func (s *Service) bindTelegramIdentityToUser(targetUser *userdomain.User, verifi
 		return nil, nil, 0, ErrUserOAuthAlreadyBound
 	}
 
-	occupied, err := s.userOAuthIdentityRepo.GetByProviderUserID(verified.Provider, verified.ProviderUserID)
+	occupied, err := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, verified.Provider, verified.ProviderUserID)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -213,7 +214,7 @@ func (s *Service) bindTelegramIdentityToUser(targetUser *userdomain.User, verifi
 	}
 
 	if occupied != nil {
-		previousUser, err := s.userRepo.GetByID(occupied.UserID)
+		previousUser, err := s.siteUserByID(occupied.UserID)
 		if err != nil {
 			return nil, nil, 0, err
 		}
@@ -232,6 +233,7 @@ func (s *Service) bindTelegramIdentityToUser(targetUser *userdomain.User, verifi
 	}
 
 	identity := &externalidentitydomain.Identity{
+		SiteResellerID: s.site.AccountSiteID,
 		UserID:         targetUser.ID,
 		Provider:       verified.Provider,
 		ProviderUserID: verified.ProviderUserID,

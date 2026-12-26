@@ -11,7 +11,7 @@ func NewHandler(c *container.Container) *adminusertransport.AdminHandler {
 		adminUserEmailAdapter{},
 		adminUserWalletAdapter{wallets: c.WalletService},
 		adminUserOAuthAdapter{identities: c.ExternalIdentityStore},
-		adminUserOAuthUnbindAdapter{auth: c.UserAuthService},
+		adminUserOAuthUnbindAdapter{auth: c.UserAuthService, users: c.UserStore},
 		adminUserCouponUsageAdapter{usages: c.CouponUsageRepo},
 		adminUserCouponAdapter{coupons: c.CouponRepo},
 		adminUserProductAdapter{products: c.ProductRepo},

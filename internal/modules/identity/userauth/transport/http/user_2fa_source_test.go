@@ -36,7 +36,7 @@ type sourceTest2FAAuth struct {
 	source string
 }
 
-func (s sourceTest2FAAuth) ParseUserChallengeToken(string) (*UserChallengeClaims, error) {
+func (s sourceTest2FAAuth) ParseUserChallengeToken(context.Context, string) (*UserChallengeClaims, error) {
 	return &UserChallengeClaims{
 		UserID:      42,
 		JTI:         "source-test-jti",

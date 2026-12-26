@@ -270,6 +270,7 @@ export function useRegister() {
     captchaProvider,
     sendCodeCaptchaEnabled,
     turnstileSiteKey,
+    accountSubtitle: computed(() => t(appStore.hasIndependentAccounts ? 'auth.storeAccountHint' : 'auth.register.subtitle')),
     registrationEnabled,
     emailVerificationEnabled,
     emailDomainAllowlistEnabled,

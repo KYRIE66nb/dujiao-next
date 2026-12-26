@@ -38,7 +38,7 @@ func (s *Service) SetInviteCodeChecker(checker InviteCodeChecker) {
 
 // registrationPolicy 是建号前从设置读出的快照（必须在事务外读取，避免 SQLite 自锁）。
 type registrationPolicy struct {
-	ResellerID  uint
+	Site        loginSite
 	Enabled     bool
 	InviteOnly  bool
 	EmailDomain settingsapp.RegistrationEmailDomainPolicy
@@ -50,7 +50,7 @@ func (s *Service) loadRegistrationPolicy(inviteCode string) (registrationPolicy,
 	if s == nil {
 		return policy, nil
 	}
-	policy.ResellerID = s.registrationResellerID
+	policy.Site = s.site
 	if s.settingService == nil {
 		return policy, nil
 	}
@@ -107,7 +107,8 @@ func createRegisteredUser(tx AuthTransaction, user *userdomain.User, policy regi
 		}
 		user.InviteCodeID = &inviteCodeID
 	}
-	user.RegisteredResellerID = policy.ResellerID
+	user.RegisteredResellerID = policy.Site.ResellerID
+	user.SiteResellerID = policy.Site.AccountSiteID
 	return tx.CreateUser(user)
 }
 
@@ -124,6 +125,7 @@ func (s *Service) createUserInTransaction(ctx context.Context, user *userdomain.
 }
 
 type inviteTicketClaims struct {
+	Site     *loginSite                        `json:"site"`
 	Provider string                            `json:"provider"`
 	Google   *googleauthapp.VerifiedIdentity   `json:"google,omitempty"`
 	Telegram *telegramauthapp.IdentityVerified `json:"telegram,omitempty"`
@@ -138,6 +140,7 @@ func (s *Service) inviteTicketKey() []byte {
 
 func (s *Service) inviteRequiredResult(claims inviteTicketClaims) (*UserLoginResult, error) {
 	now := time.Now()
+	claims.Site = &s.site
 	claims.RegisteredClaims = jwt.RegisteredClaims{
 		Audience:  jwt.ClaimStrings{inviteTicketAudience},
 		ExpiresAt: jwt.NewNumericDate(now.Add(InviteTicketTTL)),
@@ -160,7 +163,7 @@ func (s *Service) parseInviteTicket(ticket string) (*inviteTicketClaims, error) 
 	parsed, err := parser.ParseWithClaims(strings.TrimSpace(ticket), claims, func(*jwt.Token) (interface{}, error) {
 		return s.inviteTicketKey(), nil
 	})
-	if err != nil || !parsed.Valid {
+	if err != nil || !parsed.Valid || claims.Site == nil || *claims.Site != s.site {
 		return nil, ErrInviteTicketInvalid
 	}
 	return claims, nil
@@ -179,11 +182,11 @@ func (s *Service) CompleteInviteRegistration(ctx context.Context, ticket, invite
 	switch {
 	case claims.Provider == inviteTicketProviderGoogle && claims.Google != nil:
 		verified := claims.Google
-		identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(constants.UserOAuthProviderGoogle, verified.Sub)
+		identity, err := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, constants.UserOAuthProviderGoogle, verified.Sub)
 		if err != nil {
 			return nil, err
 		}
-		existing, err := s.userRepo.GetByEmail(verified.Email)
+		existing, err := s.userRepo.GetByEmail(s.site.AccountSiteID, verified.Email)
 		if err != nil {
 			return nil, err
 		}
@@ -197,7 +200,7 @@ func (s *Service) CompleteInviteRegistration(ctx context.Context, ticket, invite
 		if err != nil {
 			return nil, err
 		}
-		existing, err := s.userRepo.GetByEmail(telegramidentity.BuildPlaceholderEmail(verified.ProviderUserID))
+		existing, err := s.userRepo.GetByEmail(s.site.AccountSiteID, telegramidentity.BuildPlaceholderEmail(verified.ProviderUserID))
 		if err != nil {
 			return nil, err
 		}

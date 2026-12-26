@@ -8,7 +8,9 @@ import (
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 
+	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/config"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 )
 
 type resellerResolverRepoStub struct {
@@ -144,5 +146,33 @@ func TestResellerDomainResolverRepoError(t *testing.T) {
 	_, err := resolver.ResolveHost(context.Background(), "shop.example.test")
 	if err == nil {
 		t.Fatal("expected repository error")
+	}
+}
+
+func TestAccountSiteUsesCurrentModeForFreshAndCachedDomains(t *testing.T) {
+	repo := &resellerResolverRepoStub{domain: &resellerdomain.Domain{
+		ResellerID: 7, Domain: "shop.example.test",
+		Profile: &resellerdomain.Profile{ID: 7, UserID: 70, Status: resellerdomain.ProfileStatusActive},
+	}}
+	for _, tc := range []struct {
+		independent bool
+		want        uint
+	}{{false, 0}, {true, 7}} {
+		resolver := NewDomainResolver(repo, config.ResellerConfig{Enabled: true, IndependentAccounts: tc.independent, MainHosts: []string{"main.example.test"}})
+		main, err := resolver.ResolveHost(t.Context(), "main.example.test")
+		if err != nil || !main.IsMain || main.IndependentAccounts != tc.independent || resellercontract.RequestAccountSiteID(resellercontract.WithTenantContext(t.Context(), main)) != 0 {
+			t.Fatalf("main tenant must carry current mode and retain site 0: %+v, %v", main, err)
+		}
+		tenant, err := resolver.ResolveHost(context.Background(), "shop.example.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cached := resolver.resellerTenant("shop.example.test", cache.ResellerDomainCacheValue{ResellerID: 7, ResellerUserID: 70})
+		for _, resolved := range []resellercontract.TenantContext{tenant, cached} {
+			ctx := resellercontract.WithTenantContext(context.Background(), resolved)
+			if resellercontract.RequestAccountSiteID(ctx) != tc.want || resellercontract.RequestResellerID(ctx) != 7 {
+				t.Fatalf("wrong account scope for independent=%t: %+v", tc.independent, resolved)
+			}
+		}
 	}
 }

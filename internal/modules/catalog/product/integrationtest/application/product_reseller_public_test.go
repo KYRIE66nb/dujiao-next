@@ -189,6 +189,62 @@ func TestProductServiceListPublicForTenantExcludesResellerHiddenProductsBeforePa
 	}
 }
 
+func TestProductServiceFiltersFullSupplyChainBeforePagination(t *testing.T) {
+	svc, repo, db := newProductServiceForResellerPublicTest(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	category := categorydomain.Category{Slug: "chain", NameJSON: jsonmap.JSON{"zh-CN": "chain"}, IsActive: true}
+	must(db.Create(&category).Error)
+	visible, skus := seedResellerPublicProduct(t, db, category.ID, "last", 2)
+	for i := range 24 {
+		seedResellerPublicProduct(t, db, category.ID, fmt.Sprintf("unavailable-%d", i), 1)
+	}
+	must(db.Model(&visible).Update("sort_order", 0).Error)
+	active := resellerdomain.ProfileStatusActive
+	a := resellerdomain.Profile{UserID: 1, Status: active, CanRecruit: true}
+	must(db.Create(&a).Error)
+	b := resellerdomain.Profile{UserID: 2, Status: active, ParentResellerID: a.ID, CanRecruit: true,
+		SupplyPrices: map[string]string{reseller.SupplyKey(visible.ID, skus[1].ID): "120.00"}}
+	must(db.Create(&b).Error)
+	percent := money.FromDecimal(decimal.NewFromInt(10))
+	c := resellerdomain.Profile{UserID: 3, Status: active, ParentResellerID: b.ID, SupplyMarkupPercent: &percent}
+	must(db.Create(&c).Error)
+	tenant := reseller.ResellerTenantContext("chain.example.test", c.ID, c.UserID, "")
+	assertPage := func(want int) {
+		t.Helper()
+		rows, total, err := svc.Read.ListPublicForTenant(tenant, repo, "", "", 1, 20)
+		must(err)
+		if total != int64(want) || len(rows) != want || (want == 1 && rows[0].ID != visible.ID) {
+			t.Fatalf("first page: got %d rows, total %d, want %d", len(rows), total, want)
+		}
+	}
+	assertPage(1)
+	createResellerPublicSetting(t, db, resellerdomain.ProductSetting{ResellerID: a.ID, ProductID: visible.ID, SKUID: skus[1].ID, IsListed: false})
+	assertPage(0)
+	b.SupplyPrices = map[string]string{reseller.SupplyKey(visible.ID, 0): "120.00"}
+	must(repo.SaveChildSupply(&b))
+	assertPage(1)
+	createResellerPublicSetting(t, db, resellerdomain.ProductSetting{ResellerID: b.ID, ProductID: visible.ID, SKUID: skus[0].ID, IsListed: false})
+	assertPage(0)
+	b.SupplyMarkupPercent = &percent
+	must(repo.SaveChildSupply(&b))
+	// 百分比逐级供货时，上级按整件商品下架也必须在统计前生效。
+	blocked, _ := seedResellerPublicProduct(t, db, category.ID, "blocked", 1)
+	createResellerPublicSetting(t, db, resellerdomain.ProductSetting{ResellerID: a.ID, ProductID: blocked.ID, IsListed: false})
+	rows, total, err := svc.Read.ListPublicForTenant(tenant, repo, "", "", 1, 20)
+	must(err)
+	if total != 24 || len(rows) != 20 {
+		t.Fatalf("percentage chain: got %d rows, total %d, want 20 of 24", len(rows), total)
+	}
+	b.SupplyPaused = true
+	must(repo.SaveChildSupply(&b))
+	assertPage(0)
+}
+
 func TestProductServiceGetPublicBySlugForTenantRejectsHiddenProduct(t *testing.T) {
 	svc, resellerRepo, db := newProductServiceForResellerPublicTest(t)
 	category := categorydomain.Category{Slug: "reseller-detail", NameJSON: jsonmap.JSON{"zh-CN": "reseller-detail"}, IsActive: true}

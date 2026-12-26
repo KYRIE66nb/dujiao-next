@@ -304,6 +304,7 @@ type WebConfig struct {
 // ResellerConfig 分销商模式配置。
 type ResellerConfig struct {
 	Enabled              bool     `mapstructure:"enabled"`
+	IndependentAccounts  bool     `mapstructure:"independent_accounts"`
 	MainHosts            []string `mapstructure:"main_hosts"`
 	TrustedForwardedHost bool     `mapstructure:"trusted_forwarded_host"`
 	SubdomainBase        string   `mapstructure:"subdomain_base"`
@@ -436,6 +437,7 @@ func Load() *Config {
 	viper.SetDefault("captcha.turnstile.timeout_ms", 2000)
 	viper.SetDefault("web.admin_path", "/admin")
 	viper.SetDefault("reseller.enabled", false)
+	viper.SetDefault("reseller.independent_accounts", false)
 	viper.SetDefault("reseller.main_hosts", []string{"localhost", "127.0.0.1", "::1"})
 	viper.SetDefault("reseller.trusted_forwarded_host", false)
 	viper.SetDefault("reseller.subdomain_base", "")

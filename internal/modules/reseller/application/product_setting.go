@@ -104,6 +104,15 @@ func (s *ProductSettingService) ListUserProductSettings(userID uint, input Produ
 	if err != nil {
 		return nil, 0, err
 	}
+	if len(rows) > 0 && profile.ParentResellerID != 0 {
+		ids := make([]uint, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.Product.ID)
+		}
+		if err := resellercontract.LoadSupply(s.store, profile, ids, nil); err != nil {
+			return nil, 0, err
+		}
+	}
 	return s.decorateRows(profile, rows), total, nil
 }
 
@@ -235,6 +244,9 @@ func (s *ProductSettingService) getDetail(profile *resellerdomain.Profile, produ
 	if row == nil {
 		return nil, productcontract.ErrNotFound
 	}
+	if err := resellercontract.LoadSupply(s.store, profile, []uint{productID}, nil); err != nil {
+		return nil, err
+	}
 	effective, rules, err := computeProductEffectivePrices(profile, row.Product, row.Settings)
 	if err != nil {
 		return nil, err
@@ -286,6 +298,9 @@ func (s *ProductSettingService) priceSettings(profile *resellerdomain.Profile, p
 	}
 	if row == nil {
 		return nil, nil, productcontract.ErrNotFound
+	}
+	if err := resellercontract.LoadSupply(s.store, profile, []uint{productID}, nil); err != nil {
+		return nil, nil, err
 	}
 	byProduct, bySKU := resellercontract.BuildSettingIndexes(row.Settings)
 	productSetting := byProduct[productID]

@@ -18,6 +18,7 @@ const (
 
 // OrderPricingContext 分销下单定价上下文。
 type OrderPricingContext struct {
+	Shares             []resellerdomain.OrderShare
 	ParentResellerID   uint
 	ParentUserID       uint
 	ParentBaseAmount   decimal.Decimal
@@ -40,6 +41,7 @@ type OrderPricingContext struct {
 
 // OrderPricingItem 分销下单定价明细行。
 type OrderPricingItem struct {
+	SupplyProfit        decimal.Decimal
 	ParentProfitAmount  decimal.Decimal
 	ProductID           uint
 	SKUID               uint
@@ -102,7 +104,11 @@ func (ctx *OrderPricingContext) BuildSnapshot(orderID uint, now time.Time) *rese
 		}
 	}
 	ctx.PricingSnapshot = ctx.BuildPricingSnapshotJSON()
+	for i := range ctx.Shares {
+		ctx.Shares[i].OrderID = orderID
+	}
 	return &resellerdomain.OrderSnapshot{
+		ShareCount: len(ctx.Shares), Shares: ctx.Shares,
 		ParentResellerID:    ctx.ParentResellerID,
 		ParentUserID:        ctx.ParentUserID,
 		ParentBaseAmount:    money.FromDecimal(ctx.ParentBaseAmount),

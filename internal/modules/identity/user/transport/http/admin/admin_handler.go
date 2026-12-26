@@ -56,7 +56,7 @@ type UserListFilter struct {
 type UserDirectory interface {
 	List(filter UserListFilter) ([]userdomain.User, int64, error)
 	GetByID(id uint) (*userdomain.User, error)
-	GetByEmail(email string) (*userdomain.User, error)
+	GetByEmail(siteResellerID uint, email string) (*userdomain.User, error)
 	Update(user *userdomain.User) error
 	BatchUpdateStatus(ids []uint, status string) error
 }
@@ -204,7 +204,8 @@ type UserCouponUsageItem struct {
 // AdminUserListItem 管理端用户列表项。
 type AdminUserListItem struct {
 	userdomain.User
-	WalletBalance money.Amount `json:"wallet_balance"`
+	SiteResellerID uint         `json:"site_reseller_id"`
+	WalletBalance  money.Amount `json:"wallet_balance"`
 }
 
 // AdminUserOAuthIdentityItem 管理端用户第三方身份项。
@@ -221,6 +222,7 @@ type AdminUserOAuthIdentityItem struct {
 // AdminUserDetail 管理端用户详情。
 type AdminUserDetail struct {
 	userdomain.User
+	SiteResellerID  uint                         `json:"site_reseller_id"`
 	WalletBalance   money.Amount                 `json:"wallet_balance"`
 	OAuthIdentities []AdminUserOAuthIdentityItem `json:"oauth_identities"`
 }
@@ -282,8 +284,9 @@ func (h *AdminHandler) GetAdminUsers(c *gin.Context) {
 			balance = money.FromDecimal(decimal.Zero)
 		}
 		items = append(items, AdminUserListItem{
-			User:          user,
-			WalletBalance: balance,
+			SiteResellerID: user.SiteResellerID,
+			User:           user,
+			WalletBalance:  balance,
 		})
 	}
 
@@ -331,6 +334,7 @@ func (h *AdminHandler) GetAdminUser(c *gin.Context) {
 		})
 	}
 	response.Success(c, AdminUserDetail{
+		SiteResellerID:  user.SiteResellerID,
 		User:            *user,
 		WalletBalance:   account.Balance,
 		OAuthIdentities: oauthItems,
@@ -369,7 +373,7 @@ func (h *AdminHandler) UpdateAdminUser(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.email_invalid", nil)
 			return
 		}
-		existing, err := h.users.GetByEmail(normalized)
+		existing, err := h.users.GetByEmail(user.SiteResellerID, normalized)
 		if err != nil {
 			ginutil.RespondError(c, response.CodeInternal, "error.user_update_failed", err)
 			return

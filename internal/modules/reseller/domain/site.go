@@ -34,6 +34,7 @@ type SiteConfig struct {
 	Logo             string       `gorm:"type:varchar(500)" json:"logo"`
 	Favicon          string       `gorm:"type:varchar(500)" json:"favicon"`
 	AnnouncementJSON jsonmap.JSON `gorm:"type:json" json:"announcement_json"`
+	LegalJSON        jsonmap.JSON `gorm:"type:json" json:"legal_json"`
 	SupportJSON      jsonmap.JSON `gorm:"type:json" json:"support_json"`
 	SEOJSON          jsonmap.JSON `gorm:"type:json" json:"seo_json"`
 	FooterLinksJSON  jsonmap.JSON `gorm:"type:json" json:"footer_links_json"`

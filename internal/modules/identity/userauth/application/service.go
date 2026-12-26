@@ -36,28 +36,39 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// 认证凭证同时绑定签发站与账号归属，切换共享/独立模式后不能继续使用。
+type loginSite struct {
+	ResellerID    uint `json:"rid"`
+	AccountSiteID uint `json:"account_site_id"`
+}
+
 // Service 用户认证服务
 type Service struct {
-	registrationResellerID uint
-	cfg                    *config.Config
-	userRepo               usercontract.Store
-	userOAuthIdentityRepo  externalidentitycontract.Store
-	codeRepo               emailverificationcontract.Store
-	settingService         *settingsapp.Service
-	emailService           VerificationEmailSender
-	emailBrandResolver     mailbrand.Resolver
-	telegramAuthService    *telegramauthapp.Service
-	googleAuthService      *googleauthapp.Service
-	googleRedirectStore    GoogleRedirectStore
-	memberLevelSvc         MemberLevelAssigner
-	authUnitOfWork         AuthUnitOfWork
-	inviteCodes            InviteCodeChecker
+	site                  loginSite
+	cfg                   *config.Config
+	userRepo              usercontract.Store
+	userOAuthIdentityRepo externalidentitycontract.Store
+	codeRepo              emailverificationcontract.Store
+	settingService        *settingsapp.Service
+	emailService          VerificationEmailSender
+	emailBrandResolver    mailbrand.Resolver
+	telegramAuthService   *telegramauthapp.Service
+	googleAuthService     *googleauthapp.Service
+	googleRedirectStore   GoogleRedirectStore
+	memberLevelSvc        MemberLevelAssigner
+	authUnitOfWork        AuthUnitOfWork
+	inviteCodes           InviteCodeChecker
 }
 
 // WithRegistrationSource 只对本次请求的新建账号记录来源，已有账号登录不改变来源。
 func (s *Service) WithRegistrationSource(resellerID uint) *Service {
+	return s.ForSite(resellerID, 0)
+}
+
+// ForSite 按请求复制服务。共享模式账号归属为主站，注册来源和令牌仍绑定请求站点。
+func (s *Service) ForSite(resellerID, accountSiteID uint) *Service {
 	scoped := *s
-	scoped.registrationResellerID = resellerID
+	scoped.site = loginSite{ResellerID: resellerID, AccountSiteID: accountSiteID}
 	return &scoped
 }
 
@@ -126,30 +137,18 @@ type UserJWTClaims struct {
 	jwt.RegisteredClaims
 }
 
-// BindUserTokenTenant 将访问令牌绑定到签发请求所在的分销站点；主站（resellerID=0）原样返回。
-func (s *Service) BindUserTokenTenant(tokenString string, resellerID uint) (string, error) {
-	if resellerID == 0 || tokenString == "" {
-		return tokenString, nil
-	}
-	claims, err := s.ParseUserJWT(tokenString)
-	if err != nil {
-		return "", err
-	}
-	claims.ResellerID = resellerID
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(s.cfg.UserJWT.SecretKey))
-}
-
 // UserChallengeClaims 用户 2FA 挑战 token claims
 //
 // 注：Typ 字段同时占用与 UserJWTClaims 兼容的 typ 键，写入 "2fa_challenge"，
 // 防止挑战 token 在被错误地解析为 UserJWTClaims 时通过中间件的 typ 校验。
 type UserChallengeClaims struct {
-	UserID      uint   `json:"user_id"`
-	JTI         string `json:"jti"`
-	Purpose     string `json:"purpose"`
-	RememberMe  bool   `json:"remember_me"`
-	LoginSource string `json:"login_source,omitempty"`
-	Typ         string `json:"typ"`
+	Site        *loginSite `json:"site"`
+	UserID      uint       `json:"user_id"`
+	JTI         string     `json:"jti"`
+	Purpose     string     `json:"purpose"`
+	RememberMe  bool       `json:"remember_me"`
+	LoginSource string     `json:"login_source,omitempty"`
+	Typ         string     `json:"typ"`
 	jwt.RegisteredClaims
 }
 
@@ -180,12 +179,16 @@ const (
 
 // GenerateUserJWT 生成用户 JWT Token
 func (s *Service) GenerateUserJWT(user *userdomain.User, expireHours int) (string, time.Time, error) {
+	if user == nil || user.SiteResellerID != s.site.AccountSiteID {
+		return "", time.Time{}, ErrNotFound
+	}
 	resolvedHours := expireHours
 	if resolvedHours <= 0 {
 		resolvedHours = resolveUserJWTExpireHours(s.cfg.UserJWT)
 	}
 	expiresAt := time.Now().Add(time.Duration(resolvedHours) * time.Hour)
 	claims := UserJWTClaims{
+		ResellerID:   s.site.ResellerID,
 		UserID:       user.ID,
 		Email:        user.Email,
 		TokenVersion: user.TokenVersion,
@@ -247,7 +250,7 @@ func (s *Service) SendVerifyCode(ctx context.Context, email, purpose, locale, in
 		if err := settingsapp.CheckRegistrationEmailDomainAllowed(normalized, policy.EmailDomain); err != nil {
 			return err
 		}
-		exist, err := s.userRepo.GetByEmail(normalized)
+		exist, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 		if err != nil {
 			return err
 		}
@@ -257,7 +260,7 @@ func (s *Service) SendVerifyCode(ctx context.Context, email, purpose, locale, in
 	}
 
 	if purpose == constants.VerifyPurposeReset {
-		user, err := s.userRepo.GetByEmail(normalized)
+		user, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 		if err != nil {
 			return err
 		}
@@ -270,6 +273,10 @@ func (s *Service) SendVerifyCode(ctx context.Context, email, purpose, locale, in
 	}
 
 	if purpose == constants.VerifyPurposeTelegramBind {
+		// Bot 渠道只解析主站账号，独立分站没有可核销此用途验证码的入口。
+		if s.site.AccountSiteID != 0 {
+			return ErrInvalidVerifyPurpose
+		}
 		// 公开发信入口也必须遵守 Telegram 开关，不能只在登录或绑定时校验。
 		setting, err := s.settingService.GetTelegramAuthSetting(s.cfg.TelegramAuth)
 		if err != nil {
@@ -278,7 +285,7 @@ func (s *Service) SendVerifyCode(ctx context.Context, email, purpose, locale, in
 		if !setting.Enabled {
 			return telegramauthapp.ErrTelegramAuthDisabled
 		}
-		user, err := s.userRepo.GetByEmail(normalized)
+		user, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 		if err != nil {
 			return err
 		}
@@ -316,7 +323,7 @@ func (s *Service) Register(email, password, code, inviteCode string, agreementAc
 		return nil, "", time.Time{}, err
 	}
 
-	exist, err := s.userRepo.GetByEmail(normalized)
+	exist, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
@@ -376,7 +383,7 @@ func (s *Service) LoginStep1(email, password string, rememberMe bool) (*UserLogi
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.userRepo.GetByEmail(normalized)
+	user, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 	if err != nil {
 		return nil, err
 	}
@@ -442,6 +449,7 @@ func (s *Service) IssueUserChallengeTokenForSource(userID uint, rememberMe bool,
 	jti = uuid.NewString()
 	expiresAt = time.Now().Add(challenge.TTL)
 	claims := UserChallengeClaims{
+		Site:        &s.site,
 		UserID:      userID,
 		JTI:         jti,
 		Purpose:     challenge.PurposeTwoFactor,
@@ -484,7 +492,7 @@ func (s *Service) ParseUserChallengeToken(tokenString string) (*UserChallengeCla
 		return nil, err
 	}
 	claims, ok := tok.Claims.(*UserChallengeClaims)
-	if !ok || !tok.Valid {
+	if !ok || !tok.Valid || claims.Site == nil || *claims.Site != s.site {
 		return nil, errors.New("invalid challenge token")
 	}
 	if claims.Purpose != challenge.PurposeTwoFactor || claims.Typ != jwttoken.TypeTwoFactorChallenge {
@@ -495,12 +503,9 @@ func (s *Service) ParseUserChallengeToken(tokenString string) (*UserChallengeCla
 
 // CompleteLoginAfter2FA 用户 2FA 验证通过后完成登录：发正式 JWT、更新 last_login
 func (s *Service) CompleteLoginAfter2FA(userID uint, rememberMe bool) (*UserLoginResult, error) {
-	user, err := s.userRepo.GetByID(userID)
+	user, err := s.getActiveUserByID(userID)
 	if err != nil {
 		return nil, err
-	}
-	if user == nil {
-		return nil, ErrNotFound
 	}
 	expireHours := resolveUserJWTExpireHours(s.cfg.UserJWT)
 	if rememberMe {
@@ -520,7 +525,7 @@ func (s *Service) CompleteLoginAfter2FA(userID uint, rememberMe bool) (*UserLogi
 }
 
 func (s *Service) verifyCode(email, purpose, code string) (*emailverificationdomain.Code, error) {
-	record, err := s.codeRepo.GetLatest(email, purpose)
+	record, err := s.codeRepo.GetLatest(s.site.AccountSiteID, email, purpose)
 	if err != nil {
 		return nil, err
 	}
@@ -560,7 +565,7 @@ func (s *Service) verifyCode(email, purpose, code string) (*emailverificationdom
 }
 
 func (s *Service) sendVerifyCode(ctx context.Context, email, purpose, locale string) error {
-	latest, err := s.codeRepo.GetLatest(email, purpose)
+	latest, err := s.codeRepo.GetLatest(s.site.AccountSiteID, email, purpose)
 	if err != nil {
 		return err
 	}
@@ -585,12 +590,13 @@ func (s *Service) sendVerifyCode(ctx context.Context, email, purpose, locale str
 	}
 
 	record := &emailverificationdomain.Code{
-		Email:     email,
-		Purpose:   strings.ToLower(purpose),
-		Code:      code,
-		ExpiresAt: now.Add(time.Duration(resolveExpireMinutes(s.cfg.Email.VerifyCode)) * time.Minute),
-		SentAt:    now,
-		CreatedAt: now,
+		SiteResellerID: s.site.AccountSiteID,
+		Email:          email,
+		Purpose:        strings.ToLower(purpose),
+		Code:           code,
+		ExpiresAt:      now.Add(time.Duration(resolveExpireMinutes(s.cfg.Email.VerifyCode)) * time.Minute),
+		SentAt:         now,
+		CreatedAt:      now,
 	}
 	// 先落库再发信：落库即占用发送间隔，挡住连续重复请求。
 	// shortcut: 查最新记录与落库之间仍有空窗，并发请求可各发一封；出现邮件轰炸再加 Redis SETNX(email+purpose) 锁。

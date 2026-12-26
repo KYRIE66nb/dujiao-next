@@ -1,6 +1,7 @@
 package application
 
 import (
+	"errors"
 	"sort"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
@@ -62,16 +63,19 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		Items:          make([]resellercontract.OrderPricingItem, 0, len(result.Plans)),
 	}
 
-	if profile.ParentResellerID != 0 {
-		parent, err := r.repo.GetProfileByID(profile.ParentResellerID)
-		if err != nil {
-			return nil, err
-		}
-		if !validSupplier(parent, profile) {
+	if err := resellercontract.LoadSupply(r.repo, profile, productIDs, skuIDs); err != nil {
+		if errors.Is(err, resellercontract.ErrTeamInvalid) {
 			return nil, ErrResellerProductNotListed
 		}
-		ctx.ParentResellerID = parent.ID
-		ctx.ParentUserID = parent.UserID
+		return nil, err
+	}
+	downline := profile.ID
+	for i, parent := range profile.Suppliers {
+		if i == 0 {
+			ctx.ParentResellerID, ctx.ParentUserID = parent.ID, parent.UserID
+		}
+		ctx.Shares = append(ctx.Shares, resellerdomain.OrderShare{ResellerID: parent.ID, UserID: parent.UserID, DownlineID: downline, Position: i})
+		downline = parent.ID
 	}
 	for i := range result.Plans {
 		plan := &result.Plans[i]
@@ -87,7 +91,7 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 			return nil, ErrResellerProductNotListed
 		}
 
-		terms, upstream := resellercontract.SupplyTerms(profile, plan.Product, plan.SKU)
+		terms, costs := resellercontract.SupplyCosts(profile, plan.Product, plan.SKU)
 		if profile.ParentResellerID != 0 && !terms.Supply.IsPositive() {
 			return nil, ErrResellerProductNotListed
 		}
@@ -100,12 +104,22 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		baseTotal := baseUnit.Mul(quantity).Round(2)
 		resellerTotal := resellerUnit.Mul(quantity).Round(2)
 		profit := resellerTotal.Sub(baseTotal).Round(2)
-		parentProfit := decimal.Zero
-		if profile.ParentResellerID != 0 {
-			parentBase := upstream.Mul(quantity).Round(2)
-			parentProfit = baseTotal.Sub(parentBase)
-			ctx.ParentBaseAmount = ctx.ParentBaseAmount.Add(parentBase)
-			ctx.ParentProfitAmount = ctx.ParentProfitAmount.Add(parentProfit)
+		parentProfit, supplyProfit := decimal.Zero, decimal.Zero
+		for j := range ctx.Shares {
+			share := &ctx.Shares[j]
+			cost := costs[j+1].Mul(quantity).Round(2)
+			supply := costs[j].Mul(quantity).Round(2)
+			margin := supply.Sub(cost)
+			share.CostAmount = money.FromDecimal(share.CostAmount.Decimal.Add(cost))
+			share.SupplyAmount = money.FromDecimal(share.SupplyAmount.Decimal.Add(supply))
+			share.ProfitAmount = money.FromDecimal(share.ProfitAmount.Decimal.Add(margin))
+			share.ItemProfits = append(share.ItemProfits, margin.StringFixed(2))
+			supplyProfit = supplyProfit.Add(margin)
+			if j == 0 {
+				parentProfit = margin
+				ctx.ParentBaseAmount = share.CostAmount.Decimal
+				ctx.ParentProfitAmount = share.ProfitAmount.Decimal
+			}
 		}
 
 		zeroMoney := money.FromDecimal(decimal.Zero)
@@ -135,7 +149,7 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 			ResellerUnitAmount:  resellerUnit,
 			BaseTotalAmount:     baseTotal,
 			ResellerTotalAmount: resellerTotal,
-			ProfitAmount:        profit, ParentProfitAmount: parentProfit,
+			ProfitAmount:        profit, ParentProfitAmount: parentProfit, SupplyProfit: supplyProfit,
 			PricingMode: rule.Mode,
 			RuleSource:  rule.Source,
 			SettingID:   rule.SettingID,
@@ -160,7 +174,10 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 		return nil, err
 	}
 	if ctx.ProfitEligible {
-		ctx.EffectiveProfit = ctx.ProfitAmount.Add(ctx.ParentProfitAmount)
+		ctx.EffectiveProfit = ctx.ProfitAmount
+		for _, share := range ctx.Shares {
+			ctx.EffectiveProfit = ctx.EffectiveProfit.Add(share.ProfitAmount.Decimal)
+		}
 	} else {
 		ctx.EffectiveProfit = decimal.Zero
 	}
@@ -180,16 +197,13 @@ func (r *ResellerPricingResolver) LoadDisplayPricingBatch(tenant resellercontrac
 	if err != nil {
 		return nil, err
 	}
-	if profile.ParentResellerID != 0 {
-		parent, err := r.repo.GetProfileByID(profile.ParentResellerID)
-		if err != nil {
+	productIDs, skuIDs := collectProductIDs(products)
+	if err := resellercontract.LoadSupply(r.repo, profile, productIDs, skuIDs); err != nil {
+		if !errors.Is(err, resellercontract.ErrTeamInvalid) {
 			return nil, err
 		}
-		if !validSupplier(parent, profile) {
-			profile.SupplyPaused = true
-		}
+		profile.SupplyPaused = true
 	}
-	productIDs, skuIDs := collectProductIDs(products)
 	settings, err := r.repo.ListProductSettingsForPricing(*tenant.ResellerID, productIDs, skuIDs)
 	if err != nil {
 		return nil, err
@@ -276,10 +290,6 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 	return result, nil
 }
 
-func validSupplier(parent, child *resellerdomain.Profile) bool {
-	return parent != nil && parent.ID == child.ParentResellerID && parent.UserID != child.UserID && parent.ParentResellerID == 0 && parent.Status == resellerdomain.ProfileStatusActive && parent.CanRecruit && !child.SupplyPaused
-}
-
 func (r *ResellerPricingResolver) loadActiveProfile(resellerID uint) (*resellerdomain.Profile, error) {
 	profile, err := r.repo.GetProfileByID(resellerID)
 	if err != nil {
@@ -303,11 +313,14 @@ func (r *ResellerPricingResolver) applySelfDealingRisk(ctx *resellercontract.Ord
 		}
 		relatedMatch = matched
 	}
-	if ctx.ParentResellerID != 0 && ctx.BuyerUserID != 0 {
-		if ctx.BuyerUserID == ctx.ParentUserID {
+	for _, parent := range profile.Suppliers {
+		if ctx.BuyerUserID == 0 || relatedMatch {
+			break
+		}
+		if ctx.BuyerUserID == parent.UserID {
 			relatedMatch = true
 		} else if !relatedMatch {
-			matched, err := r.repo.IsActiveRelatedAccount(ctx.ParentResellerID, ctx.BuyerUserID)
+			matched, err := r.repo.IsActiveRelatedAccount(parent.ID, ctx.BuyerUserID)
 			if err != nil {
 				return err
 			}

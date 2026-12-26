@@ -102,6 +102,7 @@ func newOrderResellerSnapshotFixture(t *testing.T) orderResellerSnapshotFixture 
 		&resellerdomain.ProductSetting{},
 		&resellerdomain.RelatedAccount{},
 		&resellerdomain.OrderSnapshot{},
+		&resellerdomain.OrderShare{},
 	); err != nil {
 		t.Fatalf("auto migrate failed: %v", err)
 	}
@@ -289,6 +290,59 @@ func TestPreviewOrderResellerUsesResellerFacingTotals(t *testing.T) {
 		if strings.Contains(string(body), forbidden) {
 			t.Fatalf("preview response leaked forbidden key %q: %s", forbidden, string(body))
 		}
+	}
+}
+
+func TestChainOrderKeepsEachCostAndHonorsUpline(t *testing.T) {
+	f := newOrderResellerSnapshotFixture(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	markup := money.FromDecimal(decimal.NewFromInt(10))
+	add := func(email string, parentID uint) resellerdomain.Profile {
+		u := userdomain.User{Email: email, PasswordHash: "hash"}
+		must(f.db.Create(&u).Error)
+		p := resellerdomain.Profile{UserID: u.ID, Status: "active", CanRecruit: true, ParentResellerID: parentID, SupplyMarkupPercent: &markup}
+		must(f.db.Create(&p).Error)
+		return p
+	}
+	a := add("a@example.test", 0)
+	b := add("b@example.test", a.ID)
+	c := add("c@example.test", b.ID)
+	f.profile.ParentResellerID = c.ID
+	f.profile.SupplyMarkupPercent = &markup
+	f.profile.SupplyPrices = map[string]string{resellercontract.SupplyKey(f.product.ID, 0): "128.00", resellercontract.SupplyKey(f.product.ID, f.sku.ID): "125.00"}
+	must(f.db.Save(&f.profile).Error)
+	o, err := f.svc.CreateOrder(f.createInput(f.buyer.ID))
+	must(err)
+	snap, err := f.resellerRepo.GetOrderSnapshotByOrderID(o.ID)
+	must(err)
+	if len(snap.Shares) != 3 || snap.Shares[2].ProfitAmount.String() != "10.00" || snap.Shares[1].ProfitAmount.String() != "11.00" || snap.Shares[0].ProfitAmount.String() != "4.00" || snap.ProfitAmount.String() != "5.00" || o.ResellerProfitAmount.String() != "30.00" || o.Children[0].ResellerProfitAmount.String() != "30.00" {
+		t.Fatalf("bad distribution: %+v", snap)
+	}
+	self, err := f.svc.CreateOrder(f.createInput(a.UserID))
+	must(err)
+	if !self.ResellerProfitAmount.IsZero() {
+		t.Fatal("self purchase paid commission")
+	}
+	must(f.db.Model(&a).Update("status", "disabled").Error)
+	if _, err := f.svc.PreviewOrder(f.createInput(f.buyer.ID)); err == nil {
+		t.Fatal("disabled supplier sold")
+	}
+	must(f.db.Model(&a).Update("status", "active").Error)
+	must(f.db.Model(&a).Update("parent_reseller_id", b.ID).Error)
+	if _, err := f.svc.PreviewOrder(f.createInput(f.buyer.ID)); err == nil {
+		t.Fatal("cycle accepted")
+	}
+	must(f.db.Model(&a).Update("parent_reseller_id", 0).Error)
+	block := resellerdomain.ProductSetting{ResellerID: a.ID, ProductID: f.product.ID, SKUID: f.sku.ID}
+	must(f.db.Create(&block).Error)
+	must(f.db.Model(&block).Update("is_listed", false).Error)
+	if _, err := f.svc.PreviewOrder(f.createInput(f.buyer.ID)); err == nil {
+		t.Fatal("hidden upstream SKU sold")
 	}
 }
 

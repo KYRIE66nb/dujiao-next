@@ -512,6 +512,7 @@ watch(
             <IdCell v-if="user?.id" :value="user.id" />
             <span v-else>-</span>
           </div>
+          <p v-if="user" class="mt-1 text-xs text-muted-foreground">{{ user.site_reseller_id ? t('admin.users.storeAccount', { id: user.site_reseller_id }) : t('admin.users.mainAccount') }}</p>
         </CardContent>
       </Card>
       <Card class="rounded-lg border-border bg-background shadow-none">

@@ -110,6 +110,7 @@ type ResellerSiteConfigResp struct {
 	Logo         string        `json:"logo"`
 	Favicon      string        `json:"favicon"`
 	Announcement jsonmap.JSON  `json:"announcement"`
+	Legal        jsonmap.JSON  `json:"legal"`
 	Support      jsonmap.JSON  `json:"support"`
 	SEO          jsonmap.JSON  `json:"seo"`
 	FooterLinks  []interface{} `json:"footer_links"`
@@ -153,6 +154,7 @@ type AdminResellerSiteConfigResp struct {
 	Logo         string                            `json:"logo"`
 	Favicon      string                            `json:"favicon"`
 	Announcement jsonmap.JSON                      `json:"announcement"`
+	Legal        jsonmap.JSON                      `json:"legal"`
 	Support      jsonmap.JSON                      `json:"support"`
 	SEO          jsonmap.JSON                      `json:"seo"`
 	FooterLinks  []interface{}                     `json:"footer_links"`
@@ -332,6 +334,7 @@ func NewResellerSiteConfigResp(row *resellerdomain.SiteConfig) *ResellerSiteConf
 		Logo:         row.Logo,
 		Favicon:      row.Favicon,
 		Announcement: row.AnnouncementJSON,
+		Legal:        row.LegalJSON,
 		Support:      row.SupportJSON,
 		SEO:          row.SEOJSON,
 		FooterLinks:  resellerFooterLinksFromEnvelope(row.FooterLinksJSON),
@@ -393,6 +396,7 @@ func NewAdminResellerSiteConfigResp(row *resellerdomain.SiteConfig) AdminReselle
 		Logo:         row.Logo,
 		Favicon:      row.Favicon,
 		Announcement: row.AnnouncementJSON,
+		Legal:        row.LegalJSON,
 		Support:      row.SupportJSON,
 		SEO:          row.SEOJSON,
 		FooterLinks:  resellerFooterLinksFromEnvelope(row.FooterLinksJSON),

@@ -15,13 +15,22 @@ export const getResellerProfileStatusKey = (status?: string) => {
   return 'unknown'
 }
 
-export const getResellerProfileActionState = (status?: string) => ({
+export const recruitmentChange = (profile: { status: string; can_recruit?: boolean }, next: boolean) =>
+  profile.status === RESELLER_PROFILE_STATUS_ACTIVE && Boolean(profile.can_recruit) !== next
+    ? { can_recruit: next }
+    : {}
+
+export const isParentSuspension = (status?: string, reviewedByParentId = 0) =>
+  status === RESELLER_PROFILE_STATUS_DISABLED && reviewedByParentId > 0
+
+export const getResellerProfileActionState = (status?: string, reviewedByParentId = 0) => ({
   canApprove: status === RESELLER_PROFILE_STATUS_PENDING_REVIEW || status === RESELLER_PROFILE_STATUS_REJECTED,
   canReject: status === RESELLER_PROFILE_STATUS_PENDING_REVIEW,
   canDisable:
     status === RESELLER_PROFILE_STATUS_PENDING_REVIEW ||
     status === RESELLER_PROFILE_STATUS_ACTIVE ||
-    status === RESELLER_PROFILE_STATUS_REJECTED,
+    status === RESELLER_PROFILE_STATUS_REJECTED ||
+    isParentSuspension(status, reviewedByParentId),
   canRestore: status === RESELLER_PROFILE_STATUS_DISABLED,
 })
 

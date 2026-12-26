@@ -18,6 +18,7 @@ import (
 )
 
 type ManagementService interface {
+	ReviewChild(context.Context, uint, uint, string, string) error
 	GetStoreEnrollment(context.Context, uint) (resellermodule.StoreEnrollment, error)
 	ApplyStoreEnrollment(context.Context, uint, string) error
 	Team(uid uint, page int) ([]resellermodule.TeamMember, int64, error)
@@ -87,7 +88,7 @@ func (h *UserHandler) ApplyStoreEnrollment(c *gin.Context) {
 
 type applyRequest struct {
 	InviteCode string `json:"invite_code" binding:"max=32"`
-	Reason     string `json:"reason"`
+	Reason     string `json:"reason" binding:"max=500"`
 }
 
 type customDomainRequest struct {
@@ -99,6 +100,7 @@ type siteConfigRequest struct {
 	Logo         string                                   `json:"logo"`
 	Favicon      string                                   `json:"favicon"`
 	Announcement resellermodule.ResellerAnnouncementInput `json:"announcement"`
+	Legal        resellermodule.ResellerLegalInput        `json:"legal"`
 	Support      resellermodule.ResellerSupportInput      `json:"support"`
 	SEO          resellermodule.ResellerSEOInput          `json:"seo"`
 	FooterLinks  []resellermodule.ResellerFooterLinkInput `json:"footer_links"`
@@ -111,6 +113,7 @@ func (req siteConfigRequest) toInput() resellermodule.ResellerSiteConfigInput {
 		Logo:         req.Logo,
 		Favicon:      req.Favicon,
 		Announcement: req.Announcement,
+		Legal:        req.Legal,
 		Support:      req.Support,
 		SEO:          req.SEO,
 		FooterLinks:  req.FooterLinks,
@@ -128,6 +131,18 @@ func (h *UserHandler) GetManagementSnapshot(c *gin.Context) {
 	if err != nil {
 		respondUserManagementError(c, err, "error.user_fetch_failed")
 		return
+	}
+	if siteID := resellercontract.RequestAccountSiteID(c.Request.Context()); siteID != 0 {
+		if profile != nil && profile.ParentResellerID != siteID {
+			respondUserManagementError(c, resellercontract.ErrTeamInvalid, "error.forbidden")
+			return
+		}
+		state, err := h.management.GetStoreEnrollment(c.Request.Context(), uid)
+		if err != nil {
+			respondUserManagementError(c, err, "error.user_fetch_failed")
+			return
+		}
+		canApply = state.CanApply
 	}
 	response.Success(c, dto.NewResellerManagementSnapshotResp(profile, domains, canApply))
 }
@@ -183,12 +198,45 @@ func (h *UserHandler) ApplyProfile(c *gin.Context) {
 		ginutil.RespondBindError(c, err)
 		return
 	}
+	if resellercontract.RequestAccountSiteID(c.Request.Context()) != 0 {
+		if req.InviteCode != "" {
+			respondUserManagementError(c, resellercontract.ErrTeamInvalid, "error.forbidden")
+			return
+		}
+		if err := h.management.ApplyStoreEnrollment(c.Request.Context(), uid, req.Reason); err != nil {
+			respondUserManagementError(c, err, "error.save_failed")
+			return
+		}
+		response.Success(c, gin.H{"status": resellerdomain.ProfileStatusPendingReview})
+		return
+	}
 	profile, err := h.management.ApplyUserReseller(uid, resellermodule.ResellerApplyInput{Reason: req.Reason, InviteCode: req.InviteCode})
 	if err != nil {
 		respondUserManagementError(c, err, "error.save_failed")
 		return
 	}
 	response.Success(c, dto.NewResellerManagementProfileResp(profile))
+}
+
+func (h *UserHandler) ReviewChild(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	id, err := ginutil.ParseParamUint(c, "id")
+	var req struct {
+		Action string `json:"action" binding:"required,oneof=approve reject disable restore"`
+		Reason string `json:"reason" binding:"max=500"`
+	}
+	if err != nil || c.ShouldBindJSON(&req) != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	if err := h.management.ReviewChild(c.Request.Context(), uid, id, req.Action, req.Reason); err != nil {
+		respondUserManagementError(c, err, "error.save_failed")
+		return
+	}
+	response.Success(c, gin.H{"id": id})
 }
 
 func (h *UserHandler) Team(c *gin.Context) {

@@ -13,13 +13,14 @@ type tenantContextKey struct{}
 
 // TenantContext 表示主站或分销站请求上下文。
 type TenantContext struct {
-	Host              string
-	IsMain            bool
-	ResellerID        *uint
-	ResellerUserID    uint
-	PrimaryDomain     string
-	Unavailable       bool
-	UnavailableReason string
+	IndependentAccounts bool
+	Host                string
+	IsMain              bool
+	ResellerID          *uint
+	ResellerUserID      uint
+	PrimaryDomain       string
+	Unavailable         bool
+	UnavailableReason   string
 }
 
 // IsReseller 判断当前上下文是否为可用的分销站请求。
@@ -79,6 +80,15 @@ func TenantOrMain(ctx context.Context) TenantContext {
 func RequestResellerID(ctx context.Context) uint {
 	tenant, ok := TenantFromContext(ctx)
 	if ok && tenant.ResellerID != nil && !tenant.IsMain && !tenant.Unavailable {
+		return *tenant.ResellerID
+	}
+	return 0
+}
+
+// RequestAccountSiteID 返回账号归属；共享模式及主站的账号均归属主站。
+func RequestAccountSiteID(ctx context.Context) uint {
+	tenant, ok := TenantFromContext(ctx)
+	if ok && tenant.IndependentAccounts && tenant.IsReseller() {
 		return *tenant.ResellerID
 	}
 	return 0

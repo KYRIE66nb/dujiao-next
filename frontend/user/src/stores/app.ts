@@ -4,6 +4,7 @@ import { configAPI } from '../api'
 import { applyCustomScripts } from '../utils/customScripts'
 import { getImageUrl } from '../utils/image'
 import { getLocalizedText } from '../utils/resellerSiteConfig'
+import { resolveTenantMode } from '../utils/tenantFeature'
 import { initTheme } from '../utils/theme'
 import { detectLocale, setI18nLocale } from '../i18n'
 import { useHead } from '@unhead/vue'
@@ -20,10 +21,14 @@ export const useAppStore = defineStore('app', () => {
         const siteIcon = String(config.value?.brand?.site_icon || '').trim()
         return siteIcon ? getImageUrl(siteIcon) : '/dj.svg'
     })
-    const isResellerTenant = computed(() => {
-        return String(config.value?.tenant?.mode || '').trim().toLowerCase() === 'reseller'
-    })
-    const canAccessResellerConsole = computed(() => !!config.value && !isResellerTenant.value)
+    const tenantMode = computed(() => resolveTenantMode(config.value?.tenant?.mode))
+    const isResellerTenant = computed(() => tenantMode.value === 'reseller')
+    const hasIndependentAccounts = computed(() =>
+        isResellerTenant.value && config.value?.tenant?.independent_accounts === true,
+    )
+    const canAccessResellerConsole = computed(() =>
+        tenantMode.value === 'main' || hasIndependentAccounts.value,
+    )
 
     // 设置语言：同时驱动 vue-i18n（内部按需加载语言包）
     const setLocale = (newLocale: string) => {
@@ -119,7 +124,9 @@ export const useAppStore = defineStore('app', () => {
         config,
         loading,
         serverTimeOffset,
+        tenantMode,
         isResellerTenant,
+        hasIndependentAccounts,
         canAccessResellerConsole,
         setLocale,
         loadConfig,

@@ -63,6 +63,7 @@ type SiteConfigRepository interface {
 // ManagementStore 是入驻/审批/域名管理用例所需的持久化与事务端口。
 // WithinTransaction 不得向用例暴露具体数据库连接类型。
 type ManagementStore interface {
+	ListProductSettingsForPricing(resellerID uint, productIDs, skuIDs []uint) ([]resellerdomain.ProductSetting, error)
 	GetProfileByInviteCode(code string) (*resellerdomain.Profile, error)
 	GetProfileForUpdate(id uint) (*resellerdomain.Profile, error)
 	ListProfiles(filter ProfileListFilter) ([]resellerdomain.Profile, int64, error)
@@ -137,6 +138,7 @@ type ProductSettingSummary struct {
 // ProductSettingStore 是分销商品配置用例所需的持久化与事务端口。
 // WithinTransaction 不得向用例暴露具体数据库连接类型。
 type ProductSettingStore interface {
+	ListProductSettingsForPricing(resellerID uint, productIDs, skuIDs []uint) ([]resellerdomain.ProductSetting, error)
 	WithinProductSettingTransaction(fn func(store ProductSettingStore) error) error
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	GetProfileByID(id uint) (*resellerdomain.Profile, error)

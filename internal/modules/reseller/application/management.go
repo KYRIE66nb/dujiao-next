@@ -168,7 +168,7 @@ func storeParent(repo resellercontract.ManagementStore, site resellercontract.Te
 			return nil, err
 		}
 	}
-	if p == nil || p.ID != d.ResellerID || p.UserID != site.ResellerUserID || p.UserID == uid || p.ParentResellerID != 0 || p.Status != resellerdomain.ProfileStatusActive {
+	if p == nil || p.ID != d.ResellerID || p.UserID != site.ResellerUserID || p.UserID == uid || p.Status != resellerdomain.ProfileStatusActive {
 		return nil, nil
 	}
 	return p, nil
@@ -188,6 +188,10 @@ func (s *ManagementService) GetStoreEnrollment(ctx context.Context, uid uint) (S
 		return result, err
 	}
 	open := s.cfg.SelfApplyEnabled && canInvite(parent)
+	if open {
+		_, chainErr := resellercontract.SupplierChain(parent, s.store.GetProfileByID)
+		open = chainErr == nil
+	}
 	if profile == nil {
 		return StoreEnrollment{Visible: open, CanApply: open}, nil
 	}
@@ -202,6 +206,10 @@ func (s *ManagementService) GetStoreEnrollment(ctx context.Context, uid uint) (S
 		result.RejectReason = profile.RejectReason
 	}
 	if profile.Status == resellerdomain.ProfileStatusActive {
+		if resellercontract.RequestAccountSiteID(ctx) != 0 {
+			result.ConsoleURL = "/reseller"
+			return result, nil
+		}
 		for _, raw := range s.cfg.MainHosts {
 			host := resellercontract.NormalizeHost(raw)
 			if host != "localhost" && net.ParseIP(host) == nil && strings.Contains(host, ".") && !strings.ContainsAny(host, "/\\?#@:% ") {
@@ -266,6 +274,9 @@ func (s *ManagementService) applyUserReseller(userID uint, input ResellerApplyIn
 			if !canInvite(parent) {
 				return resellercontract.ErrTeamInvalid
 			}
+			if _, err := resellercontract.SupplierChain(parent, tx.GetProfileForUpdate); err != nil {
+				return err
+			}
 			if p.Status == resellerdomain.ProfileStatusPendingReview {
 				id = p.ID
 				return nil
@@ -276,18 +287,30 @@ func (s *ManagementService) applyUserReseller(userID uint, input ResellerApplyIn
 			if err != nil {
 				return err
 			}
-			if !canInvite(parent) || parent.UserID == userID || parent.ID == p.ID {
+			if parent != nil {
+				parent, err = tx.GetProfileForUpdate(parent.ID)
+				if err != nil {
+					return err
+				}
+			}
+			if !canInvite(parent) || parent.InviteCode == nil || *parent.InviteCode != code || parent.UserID == userID || parent.ID == p.ID {
 				return resellercontract.ErrTeamInvalid
+			}
+			if _, err := resellercontract.SupplierChain(parent, tx.GetProfileForUpdate); err != nil {
+				return err
 			}
 			p.ParentResellerID = parent.ID
 		} else {
 			p.ParentResellerID = 0
 		}
+		now := time.Now()
+		p.AppliedAt = &now
 		p.ApplyReason = strings.TrimSpace(input.Reason)
 		p.Status = resellerdomain.ProfileStatusPendingReview
 		p.RejectReason = ""
 		p.ReviewedAt = nil
 		p.ReviewedBy = nil
+		p.ReviewedByParentID = 0
 		if p.ID == 0 {
 			err = tx.CreateProfile(p)
 		} else {
@@ -303,15 +326,20 @@ func (s *ManagementService) applyUserReseller(userID uint, input ResellerApplyIn
 }
 
 func canInvite(p *resellerdomain.Profile) bool {
-	return p != nil && p.ParentResellerID == 0 && p.CanRecruit && p.Status == resellerdomain.ProfileStatusActive
+	return p != nil && p.CanRecruit && p.Status == resellerdomain.ProfileStatusActive
 }
 
 type TeamMember struct {
-	ID     uint              `json:"id"`
-	Status string            `json:"status"`
-	Paused bool              `json:"paused"`
-	Prices map[string]string `json:"prices"`
-	Domain string            `json:"domain"`
+	Application string            `json:"application,omitempty"`
+	Markup      *money.Amount     `json:"markup_percent"`
+	CanRestore  bool              `json:"can_restore"`
+	CanRecruit  bool              `json:"can_recruit"`
+	AppliedAt   time.Time         `json:"applied_at"`
+	ID          uint              `json:"id"`
+	Status      string            `json:"status"`
+	Paused      bool              `json:"paused"`
+	Prices      map[string]string `json:"prices"`
+	Domain      string            `json:"domain"`
 }
 
 func (s *ManagementService) Team(uid uint, page int) ([]TeamMember, int64, error) {
@@ -328,7 +356,13 @@ func (s *ManagementService) Team(uid uint, page int) ([]TeamMember, int64, error
 	}
 	result := make([]TeamMember, 0, len(rows))
 	for _, p := range rows {
-		member := TeamMember{ID: p.ID, Status: p.Status, Paused: p.SupplyPaused, Prices: p.SupplyPrices}
+		member := TeamMember{ID: p.ID, Status: p.Status, Paused: p.SupplyPaused, Prices: p.SupplyPrices, Markup: p.SupplyMarkupPercent, CanRestore: p.Status == resellerdomain.ProfileStatusDisabled && p.ReviewedByParentID == parent.ID, CanRecruit: p.CanRecruit, AppliedAt: p.CreatedAt}
+		if p.AppliedAt != nil {
+			member.AppliedAt = *p.AppliedAt
+		}
+		if p.Status == resellerdomain.ProfileStatusPendingReview {
+			member.Application = p.ApplyReason
+		}
 		domains, err := s.store.ListDomainsByResellerID(p.ID)
 		if err != nil {
 			return nil, 0, err
@@ -349,17 +383,18 @@ func (s *ManagementService) SupplyOrders(uid, childID uint, page int) ([]reselle
 	if err != nil {
 		return nil, 0, err
 	}
-	if parent == nil || parent.ParentResellerID != 0 || parent.Status != resellerdomain.ProfileStatusActive || childID == 0 {
+	if parent == nil || parent.Status != resellerdomain.ProfileStatusActive || childID == 0 {
 		return nil, 0, resellercontract.ErrTeamInvalid
 	}
 	return s.store.ListSupplyOrders(parent.ID, childID, page)
 }
 
 type SupplyChange struct {
-	Paused    *bool   `json:"paused"`
-	ProductID uint    `json:"product_id"`
-	SKUID     uint    `json:"sku_id"`
-	Price     *string `json:"price"`
+	MarkupPercent *string `json:"markup_percent"`
+	Paused        *bool   `json:"paused"`
+	ProductID     uint    `json:"product_id"`
+	SKUID         uint    `json:"sku_id"`
+	Price         *string `json:"price"`
 }
 
 func (s *ManagementService) SetChildSupply(uid, childID uint, in SupplyChange) error {
@@ -378,7 +413,24 @@ func (s *ManagementService) SetChildSupply(uid, childID uint, in SupplyChange) e
 		if !canInvite(parent) || parent.UserID != uid || uid == 0 {
 			return resellercontract.ErrTeamInvalid
 		}
-		if in.Paused != nil && in.Price == nil {
+		if in.MarkupPercent != nil {
+			if in.Paused != nil || in.Price != nil || in.ProductID != 0 || in.SKUID != 0 {
+				return resellercontract.ErrTeamInvalid
+			}
+			raw := strings.TrimSpace(*in.MarkupPercent)
+			child.SupplyMarkupPercent = nil
+			if raw != "" {
+				if !defaultMarkupFormat.MatchString(raw) {
+					return resellercontract.ErrDefaultMarkupInvalid
+				}
+				n, err := decimal.NewFromString(raw)
+				if err != nil || n.IsNegative() || n.GreaterThan(decimal.NewFromInt(10000)) {
+					return resellercontract.ErrDefaultMarkupInvalid
+				}
+				value := money.FromDecimal(n)
+				child.SupplyMarkupPercent = &value
+			}
+		} else if in.Paused != nil && in.Price == nil {
 			child.SupplyPaused = *in.Paused
 		} else if in.Price != nil && in.ProductID != 0 && in.Paused == nil {
 			key := resellercontract.SupplyKey(in.ProductID, in.SKUID)
@@ -404,8 +456,11 @@ func (s *ManagementService) SetChildSupply(uid, childID uint, in SupplyChange) e
 				if in.SKUID != 0 && (sku == nil || !sku.IsActive) {
 					return productcontract.ErrProductSKUInvalid
 				}
-				terms := productcontract.PricesForReseller(&row.Product, sku, parent.ID)
-				if value.LessThan(terms.Supply) || value.LessThan(terms.Cost) {
+				if err := resellercontract.LoadSupply(tx, parent, []uint{in.ProductID}, nil); err != nil {
+					return err
+				}
+				terms, _ := resellercontract.SupplyTerms(parent, &row.Product, sku)
+				if !terms.Supply.IsPositive() || value.LessThan(terms.Supply) || value.LessThan(terms.Cost) {
 					return resellercontract.ErrPriceBelowBase
 				}
 				if child.SupplyPrices == nil {
@@ -418,6 +473,98 @@ func (s *ManagementService) SetChildSupply(uid, childID uint, in SupplyChange) e
 		}
 		return tx.SaveChildSupply(child)
 	})
+}
+
+func setRecruitment(p *resellerdomain.Profile, enabled bool) error {
+	if enabled && p.Status != resellerdomain.ProfileStatusActive {
+		return resellercontract.ErrTeamInvalid
+	}
+	if enabled && p.InviteCode == nil {
+		var token [12]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return err
+		}
+		code := strings.ToUpper(hex.EncodeToString(token[:]))
+		p.InviteCode = &code
+	}
+	if !enabled {
+		p.InviteCode = nil
+	}
+	p.CanRecruit = enabled
+	p.RecruitmentConfigured = true
+	return nil
+}
+
+// ReviewChild 只允许直属上级处理自己收到的申请。平台停用只能由平台解除。
+func (s *ManagementService) ReviewChild(ctx context.Context, uid, childID uint, action, reason string) error {
+	if uid == 0 || childID == 0 || !s.cfg.Enabled {
+		return resellercontract.ErrTeamInvalid
+	}
+	var domains []resellerdomain.Domain
+	err := s.store.WithinManagementTransaction(func(tx resellercontract.ManagementStore) error {
+		child, err := tx.GetProfileForUpdate(childID)
+		if err != nil {
+			return err
+		}
+		if child == nil || child.ParentResellerID == 0 || child.UserID == uid {
+			return resellercontract.ErrTeamInvalid
+		}
+		parent, err := tx.GetProfileForUpdate(child.ParentResellerID)
+		if err != nil {
+			return err
+		}
+		if !canInvite(parent) || parent.UserID != uid {
+			return resellercontract.ErrTeamInvalid
+		}
+		if _, err := resellercontract.SupplierChain(parent, tx.GetProfileForUpdate); err != nil {
+			return err
+		}
+		reason = strings.TrimSpace(reason)
+		switch action {
+		case "approve":
+			if child.Status != resellerdomain.ProfileStatusPendingReview {
+				return resellercontract.ErrProfileStatusInvalid
+			}
+			child.Status = resellerdomain.ProfileStatusActive
+			child.RejectReason = ""
+			if err := setRecruitment(child, true); err != nil {
+				return err
+			}
+		case "reject":
+			if child.Status != resellerdomain.ProfileStatusPendingReview || reason == "" {
+				return resellercontract.ErrProfileStatusInvalid
+			}
+			child.Status = resellerdomain.ProfileStatusRejected
+			child.RejectReason = reason
+		case "disable":
+			if child.Status != resellerdomain.ProfileStatusActive || reason == "" {
+				return resellercontract.ErrProfileStatusInvalid
+			}
+			child.Status = resellerdomain.ProfileStatusDisabled
+			child.RejectReason = reason
+		case "restore":
+			if child.Status != resellerdomain.ProfileStatusDisabled || child.ReviewedByParentID != parent.ID {
+				return resellercontract.ErrTeamInvalid
+			}
+			child.Status = resellerdomain.ProfileStatusActive
+			child.RejectReason = ""
+		default:
+			return resellercontract.ErrProfileStatusInvalid
+		}
+		now := time.Now()
+		child.ReviewedAt, child.ReviewedBy, child.ReviewedByParentID = &now, nil, parent.ID
+		domains, err = tx.ListDomainsByResellerID(child.ID)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateProfile(child)
+	})
+	if err == nil {
+		for _, d := range domains {
+			_ = cache.DelResellerDomain(ctx, d.Domain)
+		}
+	}
+	return err
 }
 
 func (s *ManagementService) ApproveProfile(ctx context.Context, adminID, profileID uint, input ResellerApproveInput) (*ResellerApproveResult, error) {
@@ -450,6 +597,12 @@ func (s *ManagementService) ApproveProfile(ctx context.Context, adminID, profile
 			}
 		}
 		profile.Status = resellerdomain.ProfileStatusActive
+		profile.ReviewedByParentID = 0
+		if profile.ParentResellerID != 0 {
+			if err := setRecruitment(profile, true); err != nil {
+				return err
+			}
+		}
 		profile.RejectReason = ""
 		profile.DefaultMarkupPercent = money.FromDecimal(input.DefaultMarkupPercent)
 		profile.MaxMarkupPercent = money.FromDecimal(input.MaxMarkupPercent)
@@ -608,32 +761,17 @@ func (s *ManagementService) UpdateProfileOperationalConfig(adminID, profileID ui
 		if profile == nil {
 			return productcontract.ErrNotFound
 		}
-		now := time.Now()
 		profile.DefaultMarkupPercent = money.FromDecimal(input.DefaultMarkupPercent)
 		profile.MaxMarkupPercent = money.FromDecimal(input.MaxMarkupPercent)
 		if input.CanRecruit != nil {
-			if *input.CanRecruit {
-				if profile.ParentResellerID != 0 || profile.Status != resellerdomain.ProfileStatusActive {
-					return resellercontract.ErrTeamInvalid
-				}
-				if profile.InviteCode == nil {
-					var token [12]byte
-					if _, err := rand.Read(token[:]); err != nil {
-						return err
-					}
-					code := strings.ToUpper(hex.EncodeToString(token[:]))
-					profile.InviteCode = &code
-				}
-			} else {
-				profile.InviteCode = nil
+			if err := setRecruitment(profile, *input.CanRecruit); err != nil {
+				return err
 			}
-			profile.CanRecruit = *input.CanRecruit
 		}
 		if settlementStatus != "" {
 			profile.SettlementStatus = settlementStatus
 		}
-		profile.ReviewedBy = &adminID
-		profile.ReviewedAt = &now
+		// 运营配置变更有单独的后台审计记录，不改写最近一次状态审核人和时间。
 		if err := repoTx.UpdateProfile(profile); err != nil {
 			return err
 		}
@@ -760,7 +898,7 @@ func (s *ManagementService) updateProfileReviewStatus(adminID, profileID uint, t
 				return resellercontract.ErrProfileStatusInvalid
 			}
 		case resellerdomain.ProfileStatusDisabled:
-			if profile.Status != resellerdomain.ProfileStatusPendingReview && profile.Status != resellerdomain.ProfileStatusActive && profile.Status != resellerdomain.ProfileStatusRejected {
+			if profile.Status != resellerdomain.ProfileStatusPendingReview && profile.Status != resellerdomain.ProfileStatusActive && profile.Status != resellerdomain.ProfileStatusRejected && !(profile.Status == resellerdomain.ProfileStatusDisabled && profile.ReviewedByParentID != 0) {
 				return resellercontract.ErrProfileStatusInvalid
 			}
 		case resellerdomain.ProfileStatusActive:
@@ -789,6 +927,7 @@ func (s *ManagementService) updateProfileReviewStatus(adminID, profileID uint, t
 			}
 		}
 		now := time.Now()
+		profile.ReviewedByParentID = 0
 		profile.Status = targetStatus
 		if targetStatus == resellerdomain.ProfileStatusRejected || targetStatus == resellerdomain.ProfileStatusDisabled {
 			profile.RejectReason = strings.TrimSpace(reason)

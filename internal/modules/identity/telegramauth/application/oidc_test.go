@@ -16,6 +16,7 @@ import (
 
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -165,13 +166,22 @@ func TestCompleteOIDCLoginHappyPath(t *testing.T) {
 		return true, nil
 	}
 
-	authURL, err := svc.StartOIDCLogin(context.TODO(), telegramOIDCIntentLogin, 0)
+	// 共享模式：在分站发起登录，回到已有配置的域名完成授权。
+	startCtx := resellercontract.WithTenantContext(t.Context(), resellercontract.ResellerTenantContext("store.example.test", 7, 70, "store.example.test"))
+	callbackCtx := resellercontract.WithTenantContext(t.Context(), resellercontract.MainTenantContext("shop.example.com"))
+	authURL, err := svc.StartOIDCLogin(startCtx, telegramOIDCIntentLogin, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := mustQueryParam(t, authURL, "redirect_uri"); got != "https://shop.example.com/auth/telegram/callback" {
+		t.Fatalf("shared mode changed configured callback: %s", got)
+	}
 	state := mustQueryParam(t, authURL, "state")
 
-	verified, intent, userID, err := svc.CompleteOIDCLogin(context.TODO(), "the-code", state)
+	if _, _, _, err := svc.CompleteOIDCLogin(startCtx, "the-code", state); err != ErrTelegramOIDCStateInvalid {
+		t.Fatalf("non-callback domain consumed shared state: %v", err)
+	}
+	verified, intent, userID, err := svc.CompleteOIDCLogin(callbackCtx, "the-code", state)
 	if err != nil {
 		t.Fatalf("CompleteOIDCLogin: %v", err)
 	}
@@ -200,6 +210,26 @@ func TestCompleteOIDCLoginHappyPath(t *testing.T) {
 	if _, _, _, err := svc.CompleteOIDCLogin(context.TODO(), "the-code", state); err == nil {
 		t.Fatalf("expected error on reused state")
 	}
+
+	t.Run("main API and browser use different hosts", func(t *testing.T) {
+		for _, independent := range []bool{false, true} {
+			api := resellercontract.MainTenantContext("api.example.com")
+			api.IndependentAccounts = independent
+			ctx := resellercontract.WithTenantContext(t.Context(), api)
+			authURL, err := svc.StartOIDCLogin(ctx, IntentLogin, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mustQueryParam(t, authURL, "redirect_uri"); got != "https://shop.example.com/auth/telegram/callback" {
+				t.Fatalf("browser callback changed to API host: %s", got)
+			}
+			state := mustQueryParam(t, authURL, "state")
+			user, _, _, err := svc.CompleteOIDCLogin(ctx, "the-code", state)
+			if err != nil || user.ProviderUserID != "987654321" {
+				t.Fatalf("main API callback failed (independent=%t): %v", independent, err)
+			}
+		}
+	})
 }
 
 func TestCompleteOIDCLoginRejectsBadAudience(t *testing.T) {
@@ -271,4 +301,28 @@ func mustQueryParam(t *testing.T, rawURL, key string) string {
 		t.Fatalf("missing query param %q", key)
 	}
 	return v
+}
+
+func TestOIDCStateCannotBeRedeemedFromAnotherSite(t *testing.T) {
+	svc := newTestTelegramAuthServiceOIDC(t)
+	tenant := resellercontract.ResellerTenantContext("store.example.test", 7, 70, "store.example.test")
+	tenant.IndependentAccounts = true
+	ctx := resellercontract.WithTenantContext(context.Background(), tenant)
+	authURL, err := svc.StartOIDCLogin(ctx, IntentLogin, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := mustQueryParam(t, authURL, "state")
+	if redirect := mustQueryParam(t, authURL, "redirect_uri"); redirect != "https://store.example.test/auth/telegram/callback" {
+		t.Fatalf("callback escaped originating site: %s", redirect)
+	}
+	svc.oidcTokenEndpoint = "://unreachable"
+	api := resellercontract.MainTenantContext("api.example.com")
+	api.IndependentAccounts = true
+	if _, _, _, err := svc.CompleteOIDCLogin(resellercontract.WithTenantContext(t.Context(), api), "code", state); err != ErrTelegramOIDCStateInvalid {
+		t.Fatalf("wrong-site OIDC login: %v", err)
+	}
+	if _, ok, err := svc.oidcStateTake(ctx, oidcStateKey(ctx, state)); err != nil || !ok {
+		t.Fatalf("state consumed by wrong site: %v", err)
+	}
 }

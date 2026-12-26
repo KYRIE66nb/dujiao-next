@@ -41,10 +41,10 @@ type TelegramBindingResult struct {
 type UserTelegramService interface {
 	LoginWithTelegram(ctx context.Context, payload TelegramAuthPayload) (*AuthLoginResult, error)
 	LoginWithTelegramMiniApp(ctx context.Context, initData string) (*AuthLoginResult, error)
-	GetTelegramBinding(userID uint) (*TelegramBindingResult, error)
+	GetTelegramBinding(ctx context.Context, userID uint) (*TelegramBindingResult, error)
 	BindTelegram(ctx context.Context, userID uint, payload TelegramAuthPayload) (*externalidentitydomain.Identity, error)
 	BindTelegramMiniApp(ctx context.Context, userID uint, initData string) (*externalidentitydomain.Identity, error)
-	UnbindTelegram(userID uint) error
+	UnbindTelegram(ctx context.Context, userID uint) error
 }
 
 // UserTelegramHandler 处理 Telegram widget/MiniApp 登录与绑定 HTTP 请求。
@@ -227,7 +227,7 @@ func (h *UserTelegramHandler) GetMyTelegramBinding(c *gin.Context) {
 	if !ok {
 		return
 	}
-	binding, err := h.service.GetTelegramBinding(uid)
+	binding, err := h.service.GetTelegramBinding(c.Request.Context(), uid)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrUserNotFound):
@@ -260,7 +260,7 @@ func (h *UserTelegramHandler) BindMyTelegram(c *gin.Context) {
 		respondTelegramBindError(c, err)
 		return
 	}
-	binding, getErr := h.service.GetTelegramBinding(uid)
+	binding, getErr := h.service.GetTelegramBinding(c.Request.Context(), uid)
 	if getErr != nil || binding == nil {
 		response.Success(c, userpresenter.NewTelegramBindingResp(identity, false))
 		return
@@ -284,7 +284,7 @@ func (h *UserTelegramHandler) BindMyTelegramMiniApp(c *gin.Context) {
 		respondTelegramBindError(c, err)
 		return
 	}
-	binding, getErr := h.service.GetTelegramBinding(uid)
+	binding, getErr := h.service.GetTelegramBinding(c.Request.Context(), uid)
 	if getErr != nil || binding == nil {
 		response.Success(c, userpresenter.NewTelegramBindingResp(identity, false))
 		return
@@ -298,7 +298,7 @@ func (h *UserTelegramHandler) UnbindMyTelegram(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.UnbindTelegram(uid); err != nil {
+	if err := h.service.UnbindTelegram(c.Request.Context(), uid); err != nil {
 		switch {
 		case errors.Is(err, ErrUserOAuthNotBound):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.telegram_not_bound", nil)

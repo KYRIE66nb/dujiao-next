@@ -3,6 +3,8 @@ package integrationtest
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	resellergormstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
@@ -142,6 +144,75 @@ func TestStoreBrandFallbackPreservesLoginAndAgreements(t *testing.T) {
 	if brand["site_name"] != "demo.example.test" || brand["site_logo"] != nil || out["about"] != nil || out["announcement"] != nil || len(out["contact"].(map[string]interface{})) != 0 || out["legal"] != "agreement" || out["google_auth"] != "auth" || base["brand"].(map[string]interface{})["site_name"] != "Main" {
 		t.Fatalf("incorrect fallback: %+v", out)
 	}
+}
+
+func TestResellerSiteConfigAgreements(t *testing.T) {
+	db := openResellerManagementServiceTestDB(t)
+	profile := seedResellerAccountingProfile(t, db)
+	svc := NewResellerSiteConfigService(resellergormstore.New(db))
+	tenant := ResellerTenantContext("demo.example.test", profile.ID, profile.UserID, "demo.example.test")
+	terms := map[string]interface{}{"zh-CN": "<p>平台条款</p>"}
+	privacy := map[string]interface{}{"en-US": "<p>Platform privacy</p>"}
+	base := map[string]interface{}{
+		"legal":       map[string]interface{}{"terms": terms, "privacy": privacy},
+		"google_auth": "google", "telegram_auth": "telegram",
+	}
+	check := func(wantTerms, wantPrivacy map[string]interface{}) {
+		t.Helper()
+		out, err := svc.ApplyPublicConfigOverlay(t.Context(), tenant, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legal := resellerSiteConfigTestMap(out["legal"])
+		if !reflect.DeepEqual(legal["terms"], wantTerms) || !reflect.DeepEqual(legal["privacy"], wantPrivacy) {
+			t.Fatalf("unexpected agreements: %+v", legal)
+		}
+		if out["google_auth"] != "google" || out["telegram_auth"] != "telegram" {
+			t.Fatalf("login settings lost: %+v", out)
+		}
+	}
+
+	const text = "<img src=\"/uploads/file\" onerror=\"alert(1)\">\r\n<b>A & B</b>"
+	_, err := svc.UpdateUserSiteConfig(t.Context(), profile.UserID, ResellerSiteConfigInput{
+		Legal: resellermodule.ResellerLegalInput{
+			Terms: LocalizedTextInput{"zh-TW": "  " + text + "  ", "fr-FR": "ignored"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, row, _, err := svc.GetUserSiteConfig(profile.UserID)
+	if err != nil || row == nil {
+		t.Fatalf("reload site config: %v", err)
+	}
+	saved := resellerSiteConfigTestMap(row.LegalJSON["terms"])
+	if saved["zh-TW"] != text || saved["fr-FR"] != nil {
+		t.Fatalf("the editor needs the original plain text: %+v", saved)
+	}
+	// No platform translation should mask a reseller's fallback language.
+	check(map[string]interface{}{"zh-TW": "&lt;img src=&#34;/uploads/file&#34; onerror=&#34;alert(1)&#34;&gt;<br>&lt;b&gt;A &amp; B&lt;/b&gt;"}, privacy)
+
+	_, err = svc.UpdateAdminSiteConfig(t.Context(), profile.ID, ResellerSiteConfigInput{
+		Legal: resellermodule.ResellerLegalInput{Privacy: LocalizedTextInput{"en-US": "Shop privacy", "zh-CN": "分站隐私"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(terms, map[string]interface{}{"en-US": "Shop privacy", "zh-CN": "分站隐私"})
+	_, err = svc.UpdateUserSiteConfig(t.Context(), profile.UserID, ResellerSiteConfigInput{
+		Legal: resellermodule.ResellerLegalInput{Privacy: LocalizedTextInput{"zh-CN": " \n "}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(terms, privacy)
+	_, err = svc.UpdateUserSiteConfig(t.Context(), profile.UserID, ResellerSiteConfigInput{
+		Legal: resellermodule.ResellerLegalInput{Terms: LocalizedTextInput{"zh-CN": strings.Repeat("字", 50001)}},
+	})
+	if !errors.Is(err, ErrResellerSiteConfigInvalid) {
+		t.Fatalf("oversized terms must not be silently truncated: %v", err)
+	}
+	check(terms, privacy)
 }
 
 func TestResellerSiteConfigServiceApplyPublicConfigOverlay(t *testing.T) {

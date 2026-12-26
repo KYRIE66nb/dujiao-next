@@ -510,6 +510,7 @@ export function useLogin() {
     turnstileRef,
     handleCaptchaConfigStale,
     // flags
+    accountSubtitle: computed(() => t(appStore.hasIndependentAccounts ? 'auth.storeAccountHint' : 'auth.login.subtitle')),
     registrationEnabled,
     emailVerificationEnabled,
     inviteOnlyEnabled,

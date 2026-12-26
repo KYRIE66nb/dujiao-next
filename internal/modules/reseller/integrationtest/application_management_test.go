@@ -99,6 +99,20 @@ func TestStoreEnrollmentRequiresCurrentAuthorizedParent(t *testing.T) {
 	if child == nil || child.ParentResellerID != parent.ID || child.Status != "pending_review" || child.ApplyReason != "first" || child.CanRecruit {
 		t.Fatal("wrong parent or approval state")
 	}
+	teamAppliedAt := func() time.Time {
+		t.Helper()
+		rows, total, err := s.Team(parent.UserID, 1)
+		must(err)
+		if total != 1 || len(rows) != 1 || rows[0].ID != child.ID {
+			t.Fatal("wrong applicant", rows)
+		}
+		return rows[0].AppliedAt
+	}
+	legacyDate := child.CreatedAt.AddDate(0, 0, -7)
+	must(db.Model(child).UpdateColumns(map[string]any{"created_at": legacyDate, "applied_at": nil}).Error)
+	if !teamAppliedAt().Equal(legacyDate) {
+		t.Fatal("legacy application did not use creation time")
+	}
 	deny(second, member.ID)
 	_, err = s.RejectProfile(1, child.ID, "needs details")
 	must(err)
@@ -116,9 +130,18 @@ func TestStoreEnrollmentRequiresCurrentAuthorizedParent(t *testing.T) {
 	grant(parent.ID, false)
 	deny(shop, member.ID)
 	grant(parent.ID, true)
+	beforeRetry := time.Now()
 	must(s.ApplyStoreEnrollment(shop, member.ID, "second"))
+	reappliedAt := teamAppliedAt()
+	if reappliedAt.Before(beforeRetry) || reappliedAt.After(time.Now()) {
+		t.Fatal("application time not refreshed on retry", reappliedAt)
+	}
+	must(s.ApplyStoreEnrollment(shop, member.ID, "duplicate"))
 	approved, err := s.ApproveProfile(t.Context(), 1, child.ID, ResellerApproveInput{})
 	must(err)
+	if !teamAppliedAt().Equal(reappliedAt) {
+		t.Fatal("duplicate submission or approval changed application time")
+	}
 	deny(second, member.ID)
 	state, err = s.GetStoreEnrollment(shop, member.ID)
 	must(err)
@@ -126,9 +149,37 @@ func TestStoreEnrollmentRequiresCurrentAuthorizedParent(t *testing.T) {
 		t.Fatal("bad console link", state)
 	}
 	third := seedResellerManagementUser(t, db, "third@example.test")
-	deny(bind(*approved.Profile, "third.example.test"), third.ID)
+	thirdShop := bind(*approved.Profile, "third.example.test")
+	must(s.ApplyStoreEnrollment(thirdShop, third.ID, "third"))
+	p, err := resellergormstore.New(db).GetProfileByUserID(third.ID)
+	must(err)
+	if p.ParentResellerID != child.ID || p.Status != "pending_review" {
+		t.Fatal("wrong direct superior")
+	}
+	if err = s.ReviewChild(shop, parent.UserID, p.ID, "approve", ""); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("ancestor approved indirect applicant")
+	}
+	must(s.ReviewChild(shop, member.ID, p.ID, "reject", "retry"))
+	must(s.ApplyStoreEnrollment(thirdShop, third.ID, "retry"))
+	must(s.ReviewChild(shop, member.ID, p.ID, "approve", ""))
+	approvedChild, err := resellergormstore.New(db).GetProfileByID(p.ID)
+	must(err)
+	edited, err := s.UpdateProfileOperationalConfig(1, p.ID, ResellerProfileUpdateInput{DefaultMarkupPercent: decimal.NewFromInt(5)})
+	must(err)
+	if edited.ReviewedByParentID != child.ID || edited.ReviewedBy != nil || !edited.ReviewedAt.Equal(*approvedChild.ReviewedAt) || !edited.CanRecruit {
+		t.Fatal("admin pricing edit replaced the direct review or recruitment state")
+	}
+	must(s.ReviewChild(shop, member.ID, p.ID, "disable", "pause"))
+	must(s.ReviewChild(shop, member.ID, p.ID, "restore", ""))
+	must(s.ReviewChild(shop, member.ID, p.ID, "disable", "pause again"))
+	_, err = s.DisableProfile(1, p.ID, "platform")
+	must(err)
+	if err = s.ReviewChild(shop, member.ID, p.ID, "restore", ""); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+		t.Fatal("platform suspension bypassed")
+	}
 	must(db.Model(&resellerdomain.Domain{}).Where("reseller_id = ?", parent.ID).Update("status", "disabled").Error)
-	deny(shop, third.ID)
+	fresh := seedResellerManagementUser(t, db, "fresh@example.test")
+	deny(shop, fresh.ID)
 }
 
 func TestTeamRequiresConsentApprovalAndDirectOwnership(t *testing.T) {
@@ -164,8 +215,8 @@ func TestTeamRequiresConsentApprovalAndDirectOwnership(t *testing.T) {
 	if _, err = s.ApproveProfile(t.Context(), 1, c.ID, ResellerApproveInput{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = grant(c.ID, true); !errors.Is(err, resellercontract.ErrTeamInvalid) {
-		t.Fatal("third tier allowed")
+	if _, err = grant(c.ID, true); err != nil {
+		t.Fatal("platform cannot manage third tier", err)
 	}
 	if _, err = grant(other.ID, true); err != nil {
 		t.Fatal(err)

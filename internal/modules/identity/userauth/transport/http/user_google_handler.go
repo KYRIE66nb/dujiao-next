@@ -75,9 +75,9 @@ type GoogleRedirectCompletionResult struct {
 // UserGoogleService is the minimal Google authentication transport port.
 type UserGoogleService interface {
 	LoginWithGoogle(ctx context.Context, credential string) (*AuthLoginResult, error)
-	GetGoogleBinding(userID uint) (*GoogleBindingResult, error)
+	GetGoogleBinding(ctx context.Context, userID uint) (*GoogleBindingResult, error)
 	BindGoogle(ctx context.Context, userID uint, credential string) (*GoogleBindingResult, error)
-	UnbindGoogle(userID uint) error
+	UnbindGoogle(ctx context.Context, userID uint) error
 	CreateGoogleRedirectIntent(ctx context.Context, flow string, userID uint, tenant GoogleRedirectTenant) (string, error)
 	CompleteGoogleRedirect(ctx context.Context, state, credential string, tenant GoogleRedirectTenant) (*GoogleRedirectCompletionResult, error)
 	ExchangeGoogleRedirectLogin(ctx context.Context, handle string, tenant GoogleRedirectTenant) (*AuthLoginResult, error)
@@ -671,7 +671,7 @@ func (h *UserGoogleHandler) GetMyGoogleBinding(c *gin.Context) {
 	if !ok {
 		return
 	}
-	binding, err := h.service.GetGoogleBinding(userID)
+	binding, err := h.service.GetGoogleBinding(c.Request.Context(), userID)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.user_not_found", nil)
@@ -724,7 +724,7 @@ func (h *UserGoogleHandler) UnbindMyGoogle(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.UnbindGoogle(userID); err != nil {
+	if err := h.service.UnbindGoogle(c.Request.Context(), userID); err != nil {
 		switch {
 		case errors.Is(err, ErrUserOAuthNotBound):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.google_not_bound", nil)

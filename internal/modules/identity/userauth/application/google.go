@@ -86,7 +86,7 @@ func (s *Service) loginVerifiedGoogle(ctx context.Context, verified *googleautha
 		// consistently acquire locks in user -> identity order. If the mapping
 		// changes before the locked recheck, the transaction rolls back and this
 		// lookup is retried once.
-		identityBefore, lookupErr := s.userOAuthIdentityRepo.GetByProviderUserID(
+		identityBefore, lookupErr := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID,
 			constants.UserOAuthProviderGoogle,
 			verified.Sub,
 		)
@@ -98,7 +98,7 @@ func (s *Service) loginVerifiedGoogle(ctx context.Context, verified *googleautha
 		var registration registrationPolicy
 		registrationLoaded := false
 		if identityBefore == nil {
-			userBefore, lookupErr = s.userRepo.GetByEmail(verified.Email)
+			userBefore, lookupErr = s.userRepo.GetByEmail(s.site.AccountSiteID, verified.Email)
 			if lookupErr != nil {
 				return nil, lookupErr
 			}
@@ -130,7 +130,7 @@ func (s *Service) loginVerifiedGoogle(ctx context.Context, verified *googleautha
 			// Retry only when this exact verified provider identity now exists;
 			// arbitrary persistence failures (including injected identity
 			// failures) are returned and the transaction has rolled back.
-			occupied, occupiedErr := s.userOAuthIdentityRepo.GetByProviderUserID(
+			occupied, occupiedErr := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID,
 				constants.UserOAuthProviderGoogle,
 				verified.Sub,
 			)
@@ -141,7 +141,7 @@ func (s *Service) loginVerifiedGoogle(ctx context.Context, verified *googleautha
 			// transaction commits. For two different Google subjects claiming
 			// the same authoritative email, translate that race to the stable
 			// already-bound contract instead of leaking a raw database error.
-			emailUser, emailErr := s.userRepo.GetByEmail(verified.Email)
+			emailUser, emailErr := s.userRepo.GetByEmail(s.site.AccountSiteID, verified.Email)
 			if emailErr == nil && emailUser != nil {
 				current, identityErr := s.userOAuthIdentityRepo.GetByUserProvider(
 					emailUser.ID,
@@ -186,11 +186,11 @@ func (s *Service) loginGoogleTransaction(
 ) (resolvedUser *userdomain.User, createdUser bool, resultErr error) {
 	resultErr = s.authUnitOfWork.WithinTransaction(ctx, func(tx AuthTransaction) error {
 		if identityBefore != nil {
-			user, err := activeTransactionUser(tx, identityBefore.UserID)
+			user, err := s.activeTransactionUser(tx, identityBefore.UserID)
 			if err != nil {
 				return err
 			}
-			identity, err := tx.GetIdentityByProviderUserID(constants.UserOAuthProviderGoogle, verified.Sub)
+			identity, err := tx.GetIdentityByProviderUserID(s.site.AccountSiteID, constants.UserOAuthProviderGoogle, verified.Sub)
 			if err != nil {
 				return err
 			}
@@ -209,11 +209,11 @@ func (s *Service) loginGoogleTransaction(
 		// identity only after this point keeps the same lock order as bind and
 		// unbind. If an identity appeared after the pre-read, retry from a new
 		// user-first transaction based on its mapped user ID.
-		user, err := tx.GetUserByEmail(verified.Email)
+		user, err := tx.GetUserByEmail(s.site.AccountSiteID, verified.Email)
 		if err != nil {
 			return err
 		}
-		identity, err := tx.GetIdentityByProviderUserID(constants.UserOAuthProviderGoogle, verified.Sub)
+		identity, err := tx.GetIdentityByProviderUserID(s.site.AccountSiteID, constants.UserOAuthProviderGoogle, verified.Sub)
 		if err != nil {
 			return err
 		}
@@ -276,6 +276,7 @@ func (s *Service) loginGoogleTransaction(
 		if current == nil {
 			now := time.Now()
 			current = &externalidentitydomain.Identity{
+				SiteResellerID: s.site.AccountSiteID,
 				UserID:         user.ID,
 				Provider:       constants.UserOAuthProviderGoogle,
 				ProviderUserID: verified.Sub,
@@ -300,12 +301,12 @@ func (s *Service) loginGoogleTransaction(
 	return resolvedUser, createdUser, resultErr
 }
 
-func activeTransactionUser(tx AuthTransaction, userID uint) (*userdomain.User, error) {
+func (s *Service) activeTransactionUser(tx AuthTransaction, userID uint) (*userdomain.User, error) {
 	user, err := tx.GetUserByIDForUpdate(userID)
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
+	if user == nil || user.SiteResellerID != s.site.AccountSiteID {
 		return nil, ErrNotFound
 	}
 	if strings.ToLower(strings.TrimSpace(user.Status)) != constants.UserStatusActive {
@@ -384,12 +385,12 @@ func (s *Service) bindVerifiedGoogle(
 	var current *externalidentitydomain.Identity
 	err = s.authUnitOfWork.WithinTransaction(ctx, func(tx AuthTransaction) error {
 		var txErr error
-		user, txErr = activeTransactionUser(tx, userID)
+		user, txErr = s.activeTransactionUser(tx, userID)
 		if txErr != nil {
 			return txErr
 		}
 
-		occupied, txErr := tx.GetIdentityByProviderUserID(constants.UserOAuthProviderGoogle, verified.Sub)
+		occupied, txErr := tx.GetIdentityByProviderUserID(s.site.AccountSiteID, constants.UserOAuthProviderGoogle, verified.Sub)
 		if txErr != nil {
 			return txErr
 		}
@@ -407,6 +408,7 @@ func (s *Service) bindVerifiedGoogle(
 		if current == nil {
 			now := time.Now()
 			current = &externalidentitydomain.Identity{
+				SiteResellerID: s.site.AccountSiteID,
 				UserID:         userID,
 				Provider:       constants.UserOAuthProviderGoogle,
 				ProviderUserID: verified.Sub,
@@ -426,7 +428,7 @@ func (s *Service) bindVerifiedGoogle(
 	})
 	if err != nil {
 		// Translate database uniqueness races into stable application errors.
-		occupied, occupiedErr := s.userOAuthIdentityRepo.GetByProviderUserID(constants.UserOAuthProviderGoogle, verified.Sub)
+		occupied, occupiedErr := s.userOAuthIdentityRepo.GetByProviderUserID(s.site.AccountSiteID, constants.UserOAuthProviderGoogle, verified.Sub)
 		if occupiedErr == nil && occupied != nil && occupied.UserID != userID {
 			return nil, ErrUserOAuthIdentityExists
 		}
@@ -479,7 +481,7 @@ func (s *Service) unbindExternalIdentity(userID uint, provider string) error {
 		return googleauthapp.ErrGoogleAuthConfigInvalid
 	}
 	return s.authUnitOfWork.WithinTransaction(context.Background(), func(tx AuthTransaction) error {
-		user, err := activeTransactionUser(tx, userID)
+		user, err := s.activeTransactionUser(tx, userID)
 		if err != nil {
 			return err
 		}
@@ -557,7 +559,7 @@ func (s *Service) isUsableExternalIdentity(identity *externalidentitydomain.Iden
 }
 
 func (s *Service) completeExternalLogin(user *userdomain.User, source string) (*UserLoginResult, error) {
-	if user == nil {
+	if user == nil || user.SiteResellerID != s.site.AccountSiteID {
 		return nil, ErrNotFound
 	}
 	if user.TOTPEnabledAt != nil {

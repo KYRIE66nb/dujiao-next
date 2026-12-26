@@ -76,7 +76,10 @@ func (s siteConfigStub) UpdateUserSiteConfig(ctx context.Context, userID uint, i
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &resellerdomain.SiteConfig{SiteName: input.SiteName, Logo: input.Logo}, nil
+	return &resellerdomain.SiteConfig{
+		SiteName: input.SiteName, Logo: input.Logo,
+		LegalJSON: map[string]interface{}{"terms": input.Legal.Terms, "privacy": input.Legal.Privacy},
+	}, nil
 }
 
 type uploadStub struct{}
@@ -161,13 +164,21 @@ func TestUserHandlerSiteConfigUpdateAndGet(t *testing.T) {
 		uploadStub{},
 	)
 
-	c, recorder := newUserHandlerTestContext(http.MethodPut, "/api/v1/user/reseller/site-config", []byte(`{"site_name":"Alice Store"}`), 8)
+	c, recorder := newUserHandlerTestContext(http.MethodPut, "/api/v1/user/reseller/site-config", []byte(`{"site_name":"Alice Store","legal":{"terms":{"zh-CN":"<b>条款</b>"}}}`), 8)
 	h.UpdateSiteConfig(c)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", recorder.Code, recorder.Body.String())
 	}
 	if !strings.Contains(recorder.Body.String(), `"site_name":"Alice Store"`) {
 		t.Fatalf("unexpected update body: %s", recorder.Body.String())
+	}
+	var saved struct {
+		Data struct {
+			Legal resellermodule.ResellerLegalInput
+		}
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &saved); err != nil || saved.Data.Legal.Terms["zh-CN"] != "<b>条款</b>" {
+		t.Fatalf("expected unmodified text in site editor: %s", recorder.Body)
 	}
 
 	c, recorder = newUserHandlerTestContext(http.MethodGet, "/api/v1/user/reseller/site-config", nil, 8)

@@ -173,8 +173,11 @@ func registerStorefrontRoutes(
 			resellertransport.RegisterUserOrderRoutes(resellerConsole, userResellerOrderHandler)
 		}
 
-		// API 对接权限（用户中心）
-		apicredentialtransport.RegisterUserRoutes(user, userApiCredentialHandler)
+		// API 对接凭证仅主站可用，不允许分站账号按主站供货价采购。
+		{
+			user := user.Group("", middleware.RequireMainTenant("error.forbidden"))
+			apicredentialtransport.RegisterUserRoutes(user, userApiCredentialHandler)
+		}
 	}
 }
 

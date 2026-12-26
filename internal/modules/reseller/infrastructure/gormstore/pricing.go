@@ -1,10 +1,15 @@
 package gormstore
 
 import (
-	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
-	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
+
+	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
+	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"gorm.io/gorm"
 )
 
 // ListProductSettingsForPricing 批量获取分销定价所需的商品级与 SKU 级配置。
@@ -18,8 +23,6 @@ func (r *Store) ListProductSettingsForPricing(resellerID uint, productIDs []uint
 	query := r.db.Where("reseller_id = ? AND product_id IN ? AND deleted_at IS NULL", resellerID, productIDs)
 	if len(skuIDs) > 0 {
 		query = query.Where("(sku_id = 0 OR sku_id IN ?)", skuIDs)
-	} else {
-		query = query.Where("sku_id = 0")
 	}
 
 	var rows []resellerdomain.ProductSetting
@@ -35,34 +38,14 @@ func (r *Store) ListHiddenProductIDs(resellerID uint) ([]uint, error) {
 		return []uint{}, nil
 	}
 
-	hidden := map[uint]struct{}{}
 	var profile resellerdomain.Profile
-	if err := r.db.Select("id", "parent_reseller_id", "supply_paused", "supply_prices").Where("id=? AND deleted_at IS NULL", resellerID).Limit(1).Find(&profile).Error; err != nil {
+	if err := r.db.Where("id=? AND deleted_at IS NULL", resellerID).Limit(1).Find(&profile).Error; err != nil {
 		return nil, err
 	}
 	if profile.ParentResellerID != 0 {
-		// 先筛出已供货商品再分页，避免空白页把可售商品挤到后面。
-		allowed := []uint{}
-		if !profile.SupplyPaused {
-			for key := range profile.SupplyPrices {
-				pid, _, ok := strings.Cut(key, ":")
-				if n, err := strconv.ParseUint(pid, 10, 64); ok && err == nil && n != 0 {
-					allowed = append(allowed, uint(n))
-				}
-			}
-		}
-		var ids []uint
-		q := r.db.Model(&productdomain.Product{}).Where("deleted_at IS NULL AND is_active=?", true)
-		if len(allowed) > 0 {
-			q = q.Where("id NOT IN ?", uniqueUintSlice(allowed))
-		}
-		if err := q.Pluck("id", &ids).Error; err != nil {
-			return nil, err
-		}
-		for _, id := range ids {
-			hidden[id] = struct{}{}
-		}
+		return r.hiddenSupplyProducts(&profile)
 	}
+	hidden := map[uint]struct{}{}
 	var productHidden []uint
 	if err := r.db.Model(&resellerdomain.ProductSetting{}).
 		Where("reseller_id = ? AND sku_id = 0 AND is_listed = ? AND deleted_at IS NULL", resellerID, false).
@@ -100,6 +83,88 @@ func (r *Store) ListHiddenProductIDs(resellerID uint) ([]uint, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// 分页前按整条供货线检查同一个 SKU 是否可售；各级可供的 SKU 可能互不重叠。
+func (r *Store) hiddenSupplyProducts(profile *resellerdomain.Profile) ([]uint, error) {
+	active := r.db.Model(&productdomain.Product{}).Where("deleted_at IS NULL AND is_active = ?", true)
+	var hidden []uint
+	parents, err := resellercontract.SupplierChain(profile, r.GetProfileByID)
+	if errors.Is(err, resellercontract.ErrTeamInvalid) {
+		err = active.Pluck("id", &hidden).Error
+		return hidden, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	profile.Suppliers = parents
+	// 任何没有百分比兜底的层级都限定了候选范围。先排除未报价商品，避免为它们加载全部 SKU。
+	child := profile
+	for _, parent := range parents {
+		if child.SupplyMarkupPercent == nil {
+			var allowed []uint
+			for key := range child.SupplyPrices {
+				pid, _, ok := strings.Cut(key, ":")
+				if n, err := strconv.ParseUint(pid, 10, 64); ok && err == nil && n != 0 {
+					allowed = append(allowed, uint(n))
+				}
+			}
+			if len(allowed) == 0 {
+				err = active.Pluck("id", &hidden).Error
+				return hidden, err
+			}
+			allowed = uniqueUintSlice(allowed)
+			if err := active.Session(&gorm.Session{}).Where("id NOT IN ?", allowed).Pluck("id", &hidden).Error; err != nil {
+				return nil, err
+			}
+			active = active.Where("id IN ?", allowed)
+			break
+		}
+		child = parent
+	}
+	ids := []uint{profile.ID}
+	for _, p := range parents {
+		ids = append(ids, p.ID)
+	}
+	var settings []resellerdomain.ProductSetting
+	if err := r.db.Where("reseller_id IN ? AND deleted_at IS NULL AND (reseller_id = ? OR is_listed = ?)", ids, profile.ID, false).Find(&settings).Error; err != nil {
+		return nil, err
+	}
+	profile.HiddenSupply = map[string]bool{}
+	var own []resellerdomain.ProductSetting
+	for _, setting := range settings {
+		if !setting.IsListed {
+			profile.HiddenSupply[resellercontract.SupplyKey(setting.ProductID, setting.SKUID)] = true
+		} else {
+			own = append(own, setting)
+		}
+	}
+	products, skus := resellercontract.BuildSettingIndexes(own)
+	visible := func(p *productdomain.Product, sku *productdomain.ProductSKU) bool {
+		var setting *resellerdomain.ProductSetting
+		if sku != nil {
+			setting = skus[resellercontract.SettingKey{ProductID: p.ID, SKUID: sku.ID}]
+		}
+		terms, _ := resellercontract.SupplyTerms(profile, p, sku)
+		_, _, err := resellercontract.Quote(profile, products[p.ID], setting, terms)
+		return err == nil
+	}
+	var batch []productdomain.Product
+	err = active.Select("id", "price_amount", "cost_price_amount", "reseller_pricing").
+		Preload("SKUs", func(db *gorm.DB) *gorm.DB {
+			return db.Select("id", "product_id", "price_amount", "cost_price_amount", "reseller_pricing").
+				Where("deleted_at IS NULL AND is_active = ?", true)
+		}).FindInBatches(&batch, 500, func(_ *gorm.DB, _ int) error {
+		for i := range batch {
+			p := &batch[i]
+			if len(p.SKUs) == 0 && visible(p, nil) || slices.ContainsFunc(p.SKUs, func(sku productdomain.ProductSKU) bool { return visible(p, &sku) }) {
+				continue
+			}
+			hidden = append(hidden, p.ID)
+		}
+		return nil
+	}).Error
+	return hidden, err
 }
 
 func uniqueUintSlice(values []uint) []uint {

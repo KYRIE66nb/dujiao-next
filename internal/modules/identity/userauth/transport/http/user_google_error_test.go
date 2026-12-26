@@ -77,7 +77,7 @@ func (s *googleRedirectHandlerService) LoginWithGoogle(context.Context, string) 
 	return s.popupResult, s.popupErr
 }
 
-func (*googleRedirectHandlerService) GetGoogleBinding(uint) (*GoogleBindingResult, error) {
+func (*googleRedirectHandlerService) GetGoogleBinding(context.Context, uint) (*GoogleBindingResult, error) {
 	return &GoogleBindingResult{}, nil
 }
 
@@ -85,7 +85,7 @@ func (*googleRedirectHandlerService) BindGoogle(context.Context, uint, string) (
 	return &GoogleBindingResult{}, nil
 }
 
-func (*googleRedirectHandlerService) UnbindGoogle(uint) error { return nil }
+func (*googleRedirectHandlerService) UnbindGoogle(context.Context, uint) error { return nil }
 
 func (s *googleRedirectHandlerService) CreateGoogleRedirectIntent(
 	_ context.Context,
@@ -136,7 +136,7 @@ func (s *googleBodyLimitService) LoginWithGoogle(context.Context, string) (*Auth
 	return nil, nil
 }
 
-func (*googleBodyLimitService) GetGoogleBinding(uint) (*GoogleBindingResult, error) {
+func (*googleBodyLimitService) GetGoogleBinding(context.Context, uint) (*GoogleBindingResult, error) {
 	return &GoogleBindingResult{}, nil
 }
 
@@ -145,7 +145,7 @@ func (s *googleBodyLimitService) BindGoogle(context.Context, uint, string) (*Goo
 	return &GoogleBindingResult{}, nil
 }
 
-func (*googleBodyLimitService) UnbindGoogle(uint) error {
+func (*googleBodyLimitService) UnbindGoogle(context.Context, uint) error {
 	return nil
 }
 

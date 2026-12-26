@@ -8,7 +8,7 @@ import { resellerAPI, type ResellerManagementSnapshotData } from '../../api'
 import ResellerSectionHeader from '../../components/reseller-console/ResellerSectionHeader.vue'
 import ResellerCopyButton from '../../components/reseller-console/ResellerCopyButton.vue'
 import { formatResellerConsoleDate } from '../../utils/resellerConsole'
-import { RESELLER_DOMAIN_STATUS_ACTIVE, RESELLER_DOMAIN_VERIFICATION_VERIFIED } from '../../constants/reseller'
+import { resellerRegistrationLink } from '../../composables/reseller/useResellerProfile'
 
 const { t } = useI18n()
 const profile = ref<ResellerManagementSnapshotData>()
@@ -18,11 +18,10 @@ const pages = ref(1)
 const total = ref(0)
 const loading = ref(false)
 const failed = ref(false)
-const link = computed(() => {
-  const active = profile.value?.domains.filter(d => d.status === RESELLER_DOMAIN_STATUS_ACTIVE && d.verification_status === RESELLER_DOMAIN_VERIFICATION_VERIFIED) || []
-  const domain = (active.find(d => d.is_primary) || active[0])?.domain
-  return domain ? 'https://' + domain + '/auth/register' : ''
-})
+const links = computed(() => [
+  { kind: 'signup', url: resellerRegistrationLink(profile.value) },
+  { kind: 'apply', url: resellerRegistrationLink(profile.value, true) },
+].filter(link => link.url))
 
 async function load(next: number) {
   if (loading.value) return
@@ -56,13 +55,13 @@ onMounted(() => {
         </Button>
       </template>
     </ResellerSectionHeader>
-    <Card v-if="link" class="divide-y px-5">
-      <div v-for="kind in (profile?.profile?.can_recruit ? ['signup', 'apply'] : ['signup'])" :key="kind" class="flex flex-wrap items-center justify-between gap-3 py-4">
+    <Card v-if="links.length" class="divide-y px-5">
+      <div v-for="{ kind, url } in links" :key="kind" class="flex flex-wrap items-center justify-between gap-3 py-4">
         <div class="min-w-0">
           <h3 class="text-sm font-semibold">{{ t('resellerConsole.members.' + kind) }}</h3>
-          <p class="mt-1 break-all text-xs text-muted-foreground">{{ link }}{{ kind === 'apply' ? '?redirect=/reseller/apply' : '' }}</p>
+          <p class="mt-1 break-all text-xs text-muted-foreground">{{ url }}</p>
         </div>
-        <ResellerCopyButton :value="kind === 'apply' ? link + '?redirect=/reseller/apply' : link" />
+        <ResellerCopyButton :value="url" />
       </div>
     </Card>
     <Card class="min-w-0 p-5">

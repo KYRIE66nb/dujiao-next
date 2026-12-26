@@ -45,19 +45,23 @@ func (r *Store) GetOrderEmail(id uint) (*resellercontract.OrderEmail, error) {
 	var row struct {
 		resellercontract.OrderEmail
 		Type         string
+		SupplyIncome bool
+		RetailAmount money.Amount
 		Amount       money.Amount
 		MetadataJSON jsonmap.JSON `gorm:"type:json"`
 	}
 	result := r.db.Table("reseller_ledger_entries AS l").
-		Select(`l.type,l.amount,l.currency,l.available_at,l.metadata_json,o.order_no,s.domain,u.email,u.locale,
-			CASE WHEN l.supply_income THEN s.parent_base_amount ELSE s.base_amount END AS base_amount,
-			CASE WHEN l.supply_income THEN s.base_amount ELSE s.reseller_amount END AS reseller_amount,
-			CASE WHEN l.supply_income THEN s.parent_profit_amount ELSE s.profit_amount END AS profit_amount`).
+		Select(`l.type,l.amount,l.currency,l.available_at,l.metadata_json,l.supply_income,s.reseller_amount AS retail_amount,o.order_no,u.email,u.locale,
+			CASE WHEN sh.position > 0 THEN COALESCE((SELECT d.domain FROM reseller_domains d WHERE d.reseller_id=sh.downline_id AND d.status='active' AND d.verification_status='verified' AND d.deleted_at IS NULL ORDER BY d.is_primary DESC,d.id LIMIT 1),'-') ELSE s.domain END AS domain,
+			CASE WHEN l.supply_income THEN COALESCE(sh.cost_amount,s.parent_base_amount) ELSE s.base_amount END AS base_amount,
+			CASE WHEN l.supply_income THEN COALESCE(sh.supply_amount,s.base_amount) ELSE s.reseller_amount END AS reseller_amount,
+			CASE WHEN l.supply_income THEN COALESCE(sh.profit_amount,s.parent_profit_amount) ELSE s.profit_amount END AS profit_amount`).
 		Joins("JOIN orders o ON o.id = l.order_id AND o.deleted_at IS NULL").
 		Joins("JOIN reseller_order_snapshots s ON s.order_id = l.order_id AND s.reseller_id=o.reseller_id AND s.deleted_at IS NULL").
+		Joins("LEFT JOIN reseller_order_shares sh ON l.supply_income AND sh.order_id=l.order_id AND sh.reseller_id=l.reseller_id").
 		Joins(`JOIN reseller_profiles p ON p.id = l.reseller_id AND p.deleted_at IS NULL AND
 			((NOT l.supply_income AND p.id=s.reseller_id AND p.user_id=s.reseller_user_id) OR
-			 (l.supply_income AND p.id=s.parent_reseller_id AND p.user_id=s.parent_user_id))`).
+			 (l.supply_income AND ((s.share_count=0 AND p.id=s.parent_reseller_id AND p.user_id=s.parent_user_id) OR (s.share_count>0 AND p.user_id=sh.user_id))))`).
 		Joins("JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL").
 		Where("l.id = ? AND l.deleted_at IS NULL AND l.email_sent_at IS NULL", id).
 		Where("p.status = ? AND u.status = ? AND u.email_verified_at IS NOT NULL", resellerdomain.ProfileStatusActive, constants.UserStatusActive).
@@ -76,6 +80,18 @@ func (r *Store) GetOrderEmail(id uint) (*resellercontract.OrderEmail, error) {
 		row.Deduction = money.FromDecimal(row.Amount.Decimal.Abs())
 		if row.RefundAmount == "" {
 			return nil, nil
+		}
+		if row.SupplyIncome {
+			if own, ok := row.MetadataJSON["supply_refund_amount"].(string); ok && own != "" {
+				row.RefundAmount = own
+				break
+			}
+			// 只按退款比例换算收件人自己的供货金额，不能把终端退款额发给上级。
+			refund, err := decimal.NewFromString(row.RefundAmount)
+			if err != nil || !refund.IsPositive() || refund.GreaterThan(row.RetailAmount.Decimal) || !row.ResellerAmount.IsPositive() {
+				return nil, nil
+			}
+			row.RefundAmount = row.ResellerAmount.Decimal.Mul(refund).DivRound(row.RetailAmount.Decimal, 2).StringFixed(2)
 		}
 	default:
 		return nil, nil

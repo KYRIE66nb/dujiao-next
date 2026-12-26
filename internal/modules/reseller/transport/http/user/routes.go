@@ -19,6 +19,7 @@ func RegisterUserConsoleRoutes(console gin.IRoutes, handler *UserHandler) {
 	console.PUT("/profile/order-email", handler.UpdateOrderEmail)
 	console.POST("/apply", handler.ApplyProfile)
 	console.GET("/team", handler.Team)
+	console.POST("/team/:id/review", handler.ReviewChild)
 	console.GET("/team/:id/orders", handler.SupplyOrders)
 	console.PUT("/team/:id/supply", handler.SetChildSupply)
 	console.GET("/domains", handler.ListDomains)

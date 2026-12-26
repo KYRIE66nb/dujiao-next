@@ -42,6 +42,7 @@ import {
   getLocalizedText,
   normalizeFooterLinksForForm,
   normalizeLocalizedTextForForm,
+  resellerLocales,
   type ResellerLocale,
   type ResellerLocalizedText,
 } from '@/utils/resellerSiteConfig'
@@ -55,6 +56,10 @@ type ResellerSiteConfigForm = {
     type: string
     title: ResellerLocalizedText
     content: ResellerLocalizedText
+  }
+  legal: {
+    terms: ResellerLocalizedText
+    privacy: ResellerLocalizedText
   }
   support: {
     telegram: string
@@ -107,7 +112,7 @@ const initFiltersFromQuery = () => {
 
 const pageSizeOptions = [10, 20, 50, 100]
 
-const activeTab = ref<'brand' | 'announcement' | 'support' | 'seo' | 'footer'>('brand')
+const activeTab = ref<'brand' | 'announcement' | 'legal' | 'support' | 'seo' | 'footer'>('brand')
 const activeLocale = ref<ResellerLocale>('zh-CN')
 const localeLabels: Record<ResellerLocale, string> = {
   'zh-CN': '简体',
@@ -129,6 +134,10 @@ const createBlankForm = (): ResellerSiteConfigForm => ({
     type: 'info',
     title: blankLocalizedText(),
     content: blankLocalizedText(),
+  },
+  legal: {
+    terms: blankLocalizedText(),
+    privacy: blankLocalizedText(),
   },
   support: {
     telegram: '',
@@ -195,6 +204,10 @@ const normalizeConfigForForm = (row: AdminResellerSiteConfig): ResellerSiteConfi
       title: normalizeLocalizedTextForForm(announcement.title),
       content: normalizeLocalizedTextForForm(announcement.content),
     },
+    legal: {
+      terms: normalizeLocalizedTextForForm(row.legal?.terms),
+      privacy: normalizeLocalizedTextForForm(row.legal?.privacy),
+    },
     support: {
       telegram: String(support.telegram || ''),
       whatsapp: String(support.whatsapp || ''),
@@ -222,6 +235,7 @@ const buildPayload = (): AdminResellerSiteConfigPayload => ({
     title: form.announcement.title,
     content: form.announcement.content,
   },
+  legal: form.legal,
   support: {
     telegram: form.support.telegram.trim(),
     whatsapp: form.support.whatsapp.trim(),
@@ -317,6 +331,17 @@ const removeFooterLink = (index: number) => {
 
 const saveConfig = async () => {
   if (!selectedRow.value) return
+  for (const field of ['terms', 'privacy'] as const) {
+    const lang = resellerLocales.find((lang) => Array.from(form.legal[field][lang]).length > 50000)
+    if (lang) {
+      activeTab.value = 'legal'
+      activeLocale.value = lang
+      notifyError(t('admin.resellerSiteConfigs.messages.legalTooLong', {
+        field: t(`admin.resellerSiteConfigs.fields.${field}`), lang,
+      }))
+      return
+    }
+  }
   saving.value = true
   try {
     const response = await adminAPI.updateResellerSiteConfig(selectedRow.value.reseller_id, buildPayload())
@@ -476,6 +501,7 @@ onMounted(() => {
           <TabsList class="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/40 p-1">
             <TabsTrigger value="brand" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.brand') }}</TabsTrigger>
             <TabsTrigger value="announcement" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.announcement') }}</TabsTrigger>
+            <TabsTrigger value="legal" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.legal') }}</TabsTrigger>
             <TabsTrigger value="support" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.support') }}</TabsTrigger>
             <TabsTrigger value="seo" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.seo') }}</TabsTrigger>
             <TabsTrigger value="footer" class="flex-none">{{ t('admin.resellerSiteConfigs.editor.sections.footer') }}</TabsTrigger>
@@ -532,6 +558,22 @@ onMounted(() => {
             <div class="grid gap-2">
               <Label>{{ t('admin.resellerSiteConfigs.fields.announcementContent') }}</Label>
               <RichEditor :key="`ann-${activeLocale}`" v-model="form.announcement.content[activeLocale]" />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="legal" class="mt-4 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <Label>{{ t('admin.resellerSiteConfigs.editor.language') }}</Label>
+              <ResellerLocaleSwitch v-model="activeLocale" :labels="localeLabels" />
+            </div>
+            <p class="text-sm text-muted-foreground">{{ t('admin.resellerSiteConfigs.editor.legalHint') }}</p>
+            <div class="grid gap-2">
+              <Label for="reseller-terms">{{ t('admin.resellerSiteConfigs.fields.terms') }}</Label>
+              <Textarea id="reseller-terms" v-model="form.legal.terms[activeLocale]" rows="8" />
+            </div>
+            <div class="grid gap-2">
+              <Label for="reseller-privacy">{{ t('admin.resellerSiteConfigs.fields.privacy') }}</Label>
+              <Textarea id="reseller-privacy" v-model="form.legal.privacy[activeLocale]" rows="8" />
             </div>
           </TabsContent>
 

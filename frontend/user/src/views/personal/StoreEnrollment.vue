@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { resellerAPI } from '../../api'
+import { useAppStore } from '../../stores/app'
 import type { StoreEnrollmentState } from '../../composables/usePersonalCenter'
 import { getResellerProfileStatusKey } from '../../utils/resellerManagement'
 
 const props = defineProps<{ state: StoreEnrollmentState | null; loading: boolean }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useI18n()
+const appStore = useAppStore()
 const host = window.location.hostname
 const reason = ref('')
 const submitting = ref(false)
@@ -75,9 +77,12 @@ const submit = async () => {
       </form>
       <div v-else class="space-y-4" role="status">
         <p class="text-sm leading-6 text-muted-foreground">
-          {{ t('resellerConsole.enrollment.' + (active ? 'approved' : status === 'pending_review' ? 'pending' : 'unavailable')) }}
+          {{ t('resellerConsole.enrollment.' + (active ? (appStore.hasIndependentAccounts ? 'approvedHere' : 'approved') : status === 'pending_review' ? 'pending' : 'unavailable')) }}
         </p>
-        <Button v-if="active && state.console_url" as-child>
+        <Button v-if="active && appStore.hasIndependentAccounts" as-child>
+          <RouterLink to="/reseller">{{ t('resellerConsole.enrollment.manageHere') }}</RouterLink>
+        </Button>
+        <Button v-else-if="active && state.console_url" as-child>
           <a :href="state.console_url" rel="noopener noreferrer" target="_blank">{{ t('resellerConsole.enrollment.manage') }}</a>
         </Button>
       </div>

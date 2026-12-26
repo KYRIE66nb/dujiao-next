@@ -81,7 +81,7 @@ func (r *Store) GetProfileByInviteCode(code string) (*resellerdomain.Profile, er
 }
 
 func (r *Store) SaveChildSupply(profile *resellerdomain.Profile) error {
-	return r.db.Model(profile).Select("SupplyPrices", "SupplyPaused", "UpdatedAt").Updates(profile).Error
+	return r.db.Model(profile).Select("SupplyPrices", "SupplyPaused", "SupplyMarkupPercent", "UpdatedAt").Updates(profile).Error
 }
 
 // UpdateProfile 更新分销商资料。
@@ -91,7 +91,7 @@ func (r *Store) UpdateProfile(profile *resellerdomain.Profile) error {
 	}
 	return r.db.Model(&resellerdomain.Profile{}).
 		Where("id = ? AND deleted_at IS NULL", profile.ID).
-		Select("*").Omit("OrderEmailDisabled", "OrderEmailEnabledAt", "SupplyPrices", "SupplyPaused", "User").
+		Select("*").Omit("OrderEmailDisabled", "OrderEmailEnabledAt", "SupplyPrices", "SupplyPaused", "SupplyMarkupPercent", "User").
 		Updates(profile).Error
 }
 

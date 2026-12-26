@@ -1,6 +1,7 @@
 package userauthhttp
 
 import (
+	"context"
 	"errors"
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
@@ -20,10 +21,10 @@ var (
 
 // UserProfileService 是用户资料端点所需的最小端口。
 type UserProfileService interface {
-	GetUserByID(id uint) (*userdomain.User, error)
+	GetUserByID(ctx context.Context, id uint) (*userdomain.User, error)
 	ResolveEmailChangeMode(user *userdomain.User) (string, error)
 	ResolvePasswordChangeMode(user *userdomain.User) (string, error)
-	UpdateProfile(userID uint, nickname, locale *string) (*userdomain.User, error)
+	UpdateProfile(ctx context.Context, userID uint, nickname, locale *string) (*userdomain.User, error)
 }
 
 // UserProfileHandler 处理当前用户资料 HTTP 请求。
@@ -51,7 +52,7 @@ func (h *UserProfileHandler) GetCurrentUser(c *gin.Context) {
 		return
 	}
 
-	user, err := h.service.GetUserByID(id)
+	user, err := h.service.GetUserByID(c.Request.Context(), id)
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.user_fetch_failed", err)
 		return
@@ -94,7 +95,7 @@ func (h *UserProfileHandler) UpdateUserProfile(c *gin.Context) {
 		return
 	}
 
-	user, err := h.service.UpdateProfile(id, req.Nickname, req.Locale)
+	user, err := h.service.UpdateProfile(c.Request.Context(), id, req.Nickname, req.Locale)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrProfileEmpty):

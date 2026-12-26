@@ -268,6 +268,29 @@
           </aside>
         </div>
       </section>
+
+      <section class="space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex items-center gap-3">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <FileText class="h-4 w-4" />
+            </span>
+            <div>
+              <h3 class="text-base font-bold text-foreground">{{ t('personalCenter.reseller.siteConfig.sections.legal') }}</h3>
+              <p class="text-xs text-muted-foreground">{{ t('personalCenter.reseller.siteConfig.descriptions.legal') }}</p>
+            </div>
+          </div>
+          <ResellerLocaleTabs v-model="activeLocale" :labels="localeLabels" />
+        </div>
+        <label class="block">
+          <span class="mb-2 block text-sm font-medium text-muted-foreground">{{ t('footer.terms') }}</span>
+          <Textarea v-model="form.legal!.terms[activeLocale]" rows="8" />
+        </label>
+        <label class="block">
+          <span class="mb-2 block text-sm font-medium text-muted-foreground">{{ t('footer.privacy') }}</span>
+          <Textarea v-model="form.legal!.privacy[activeLocale]" rows="8" />
+        </label>
+      </section>
         </div>
 
         <div v-show="activeSection === 'navigation'" class="mt-0 space-y-5">
@@ -321,7 +344,8 @@
       <div
         class="sticky bottom-0 -mx-5 mt-2 flex items-center justify-end gap-3 border-t bg-card/95 px-5 py-3 backdrop-blur sm:-mx-6 sm:px-6"
       >
-        <span v-if="dirtyHint" class="text-xs text-muted-foreground">{{ t('personalCenter.reseller.siteConfig.unsavedHint') }}</span>
+        <span v-if="legalError" role="alert" class="text-sm text-destructive">{{ legalError.message }}</span>
+        <span v-else-if="dirtyHint" class="text-xs text-muted-foreground">{{ t('personalCenter.reseller.siteConfig.unsavedHint') }}</span>
         <Button type="submit" :disabled="saving">
           {{ saving ? t('personalCenter.reseller.siteConfig.saving') : t('personalCenter.reseller.siteConfig.save') }}
         </Button>
@@ -337,6 +361,7 @@ import {
     Compass,
     CircleAlert,
     CircleCheck,
+    FileText,
     Info,
     LifeBuoy,
     Link2,
@@ -377,6 +402,7 @@ import {
     canEditResellerSiteConfig,
     normalizeFooterLinksForForm,
     normalizeLocalizedTextForForm,
+    resellerLocales,
     type ResellerLocale,
 } from '../../utils/resellerSiteConfig'
 
@@ -476,6 +502,10 @@ const createBlankForm = (): ResellerSiteConfigPayload => ({
         title: blankLocalizedText(),
         content: blankLocalizedText(),
     },
+    legal: {
+        terms: blankLocalizedText(),
+        privacy: blankLocalizedText(),
+    },
     support: {
         telegram: '',
         whatsapp: '',
@@ -496,6 +526,19 @@ const createBlankForm = (): ResellerSiteConfigPayload => ({
 })
 
 const form = reactive<any>(createBlankForm())
+
+const legalError = computed(() => {
+    for (const field of ['terms', 'privacy'] as const) {
+        const lang = resellerLocales.find((lang) => Array.from(form.legal[field][lang]).length > 50000)
+        if (lang) {
+            return {
+                lang,
+                message: t('personalCenter.reseller.siteConfig.legalTooLong', { field: t(`footer.${field}`), lang }),
+            }
+        }
+    }
+    return null
+})
 
 const canEdit = computed(() => canEditResellerSiteConfig(snapshot.value))
 const dirtyHint = computed(
@@ -529,6 +572,10 @@ const assignForm = (config?: ResellerSiteConfigData) => {
             type: config.announcement?.type || 'info',
             title: normalizeLocalizedTextForForm(config.announcement?.title),
             content: normalizeLocalizedTextForForm(config.announcement?.content),
+        }
+        next.legal = {
+            terms: normalizeLocalizedTextForForm(config.legal?.terms),
+            privacy: normalizeLocalizedTextForForm(config.legal?.privacy),
         }
         next.support = {
             telegram: config.support?.telegram || '',
@@ -580,6 +627,11 @@ const removeFooterLink = (index: number) => {
 }
 
 const handleSave = async () => {
+    if (legalError.value) {
+        activeSection.value = 'content'
+        activeLocale.value = legalError.value.lang
+        return
+    }
     saving.value = true
     alert.value = null
     try {

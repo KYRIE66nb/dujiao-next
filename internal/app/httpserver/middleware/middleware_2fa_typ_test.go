@@ -179,6 +179,7 @@ func TestUserJWTMiddlewareRejectsCustomTypValue(t *testing.T) {
 func TestUserJWTMiddlewareBindsTokenToTenant(t *testing.T) {
 	repo, user := setupUserMiddlewareTestRepo(t)
 	gin.SetMode(gin.TestMode)
+	independent := false
 	run := func(tokenRID uint, tenantRID *uint) int {
 		claims := userauthapp.UserJWTClaims{
 			UserID: user.ID, Email: user.Email, TokenVersion: user.TokenVersion,
@@ -188,7 +189,7 @@ func TestUserJWTMiddlewareBindsTokenToTenant(t *testing.T) {
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
 			if tenantRID != nil {
-				ctx := resellercontract.WithTenantContext(c.Request.Context(), resellercontract.TenantContext{ResellerID: tenantRID})
+				ctx := resellercontract.WithTenantContext(c.Request.Context(), resellercontract.TenantContext{ResellerID: tenantRID, IndependentAccounts: independent})
 				c.Request = c.Request.WithContext(ctx)
 			}
 		}, UserJWTAuthMiddleware(middlewareTestSecret, repo))
@@ -217,5 +218,25 @@ func TestUserJWTMiddlewareBindsTokenToTenant(t *testing.T) {
 	}
 	if got := run(7, &reseller); got != 200 {
 		t.Fatalf("reseller token on its own site must pass, got %d", got)
+	}
+	independent = true
+	if got := run(7, &reseller); got != 401 {
+		t.Fatalf("stale shared token on independent site: %d", got)
+	}
+	if got := run(0, nil); got != 200 {
+		t.Fatalf("old account on main: %d", got)
+	}
+	user = &userdomain.User{Email: user.Email, SiteResellerID: 7, PasswordHash: "hash", Status: "active"}
+	if err := repo.Create(user); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(7, &reseller); got != 200 {
+		t.Fatalf("site token at own site: %d", got)
+	}
+	if got := run(0, nil); got != 401 {
+		t.Fatalf("site account with main rid: %d", got)
+	}
+	if got := run(8, &other); got != 401 {
+		t.Fatalf("site account with another reseller rid: %d", got)
 	}
 }

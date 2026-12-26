@@ -66,6 +66,19 @@ func TestListTelegramUsers(t *testing.T) {
 	}
 
 	repo := New(db)
+	siteUser := &userdomain.User{SiteResellerID: 7, Email: user1.Email, PasswordHash: "hash"}
+	if err := db.Create(siteUser).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(&externalidentitydomain.Identity{SiteResellerID: 7, UserID: user1.ID, Provider: "telegram", ProviderUserID: "10001"}); err == nil {
+		t.Fatal("identity must belong to its user's site")
+	}
+	wrongSite := *identity1
+	wrongSite.UserID = siteUser.ID
+	wrongSite.SiteResellerID = 7
+	if err := repo.Update(&wrongSite); err == nil {
+		t.Fatal("cross-site rebind allowed")
+	}
 
 	items, total, err := repo.ListTelegramUsers(externalidentitycontract.TelegramUserFilter{
 		Keyword:  "alice",
@@ -107,7 +120,7 @@ func TestListTelegramUsers(t *testing.T) {
 		t.Fatalf("unexpected list by created range: total=%d items=%+v", total, items)
 	}
 
-	got, err := repo.GetByProviderUserID(" Telegram ", "10001")
+	got, err := repo.GetByProviderUserID(0, " Telegram ", "10001")
 	if err != nil {
 		t.Fatalf("get normalized provider identity failed: %v", err)
 	}
@@ -128,7 +141,7 @@ func TestListTelegramUsers(t *testing.T) {
 	if err := repo.DeleteByID(identity1.ID); err != nil {
 		t.Fatalf("delete identity failed: %v", err)
 	}
-	deleted, err := repo.GetByProviderUserID("telegram", "10001")
+	deleted, err := repo.GetByProviderUserID(0, "telegram", "10001")
 	if err != nil {
 		t.Fatalf("get deleted identity failed: %v", err)
 	}

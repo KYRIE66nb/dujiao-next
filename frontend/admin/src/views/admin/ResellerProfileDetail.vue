@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogHeader, DialogScrollContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -28,7 +29,7 @@ import { confirmAction } from '@/utils/confirm'
 import { formatDate, formatMoney, getLocalizedText } from '@/utils/format'
 import { getImageUrl } from '@/utils/image'
 import { notifyError, notifySuccess } from '@/utils/notify'
-import { getResellerProfileStatusKey } from '@/utils/resellerManagement'
+import { getResellerProfileStatusKey, recruitmentChange } from '@/utils/resellerManagement'
 import { adminUrl } from '@/utils/adminBase'
 
 const { t } = useI18n()
@@ -56,6 +57,7 @@ const primaryDomain = computed(() => activeVerifiedDomains.value.find((item) => 
 const systemDomain = computed(() => domains.value.find((item) => item.type === RESELLER_DOMAIN_TYPE_SUBDOMAIN) || null)
 
 const editForm = reactive({
+  canRecruit: false,
   defaultMarkup: '0.00',
   maxMarkup: '0.00',
   settlementStatus: RESELLER_SETTLEMENT_STATUS_NORMAL,
@@ -87,6 +89,7 @@ const fetchDetail = async () => {
 
 const openEditDialog = () => {
   if (!profile.value) return
+  editForm.canRecruit = Boolean(profile.value.can_recruit)
   editForm.defaultMarkup = profile.value.default_markup_percent || '0.00'
   editForm.maxMarkup = profile.value.max_markup_percent || '0.00'
   editForm.settlementStatus = profile.value.settlement_status || RESELLER_SETTLEMENT_STATUS_NORMAL
@@ -114,6 +117,7 @@ const submitEditProfile = async () => {
   saving.value = true
   try {
     await adminAPI.updateResellerProfile(profile.value.id, {
+      ...recruitmentChange(profile.value, editForm.canRecruit),
       default_markup_percent: editForm.defaultMarkup.trim() || '0.00',
       max_markup_percent: editForm.maxMarkup.trim() || '0.00',
       settlement_status: editForm.settlementStatus,
@@ -234,7 +238,7 @@ onMounted(fetchDetail)
       </div>
       <div class="flex flex-wrap gap-2">
         <Button variant="outline" :disabled="loading" @click="fetchDetail">{{ t('admin.common.refresh') }}</Button>
-        <Button :disabled="!profile" @click="openEditDialog">{{ t('admin.resellerProfileDetail.editOperations') }}</Button>
+        <Button :disabled="loading || !profile" @click="openEditDialog">{{ t('admin.resellerProfileDetail.editOperations') }}</Button>
       </div>
     </div>
 
@@ -288,6 +292,15 @@ onMounted(fetchDetail)
                 <div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t('admin.resellerProfileDetail.overview.userId') }}</span><a class="font-mono text-primary hover:underline" :href="userDetailLink" target="_blank">#{{ profile.user_id }}</a></div>
                 <div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t('admin.resellerProfileDetail.overview.email') }}</span><span class="break-all text-right">{{ profile.user?.email || '-' }}</span></div>
                 <div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t('admin.resellerProfileDetail.overview.displayName') }}</span><span>{{ profile.user?.display_name || '-' }}</span></div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-muted-foreground">{{ t('admin.resellerProfiles.team.parent') }}</span>
+                  <a v-if="profile.parent_reseller_id" :href="adminUrl(`/resellers/profiles/${profile.parent_reseller_id}`)" class="text-primary hover:underline">R#{{ profile.parent_reseller_id }}</a>
+                  <span v-else>{{ t('admin.resellerProfiles.team.direct') }}</span>
+                </div>
+                <div v-if="profile.parent_reseller_id" class="flex justify-between gap-4">
+                  <span class="text-muted-foreground">{{ t('admin.resellerProfiles.team.markup') }}</span>
+                  <span>{{ profile.supply_markup_percent != null ? profile.supply_markup_percent + '%' : t('admin.resellerProfileDetail.unset') }}</span>
+                </div>
               </div>
             </div>
             <div class="rounded-xl border border-border bg-card p-4">
@@ -324,7 +337,7 @@ onMounted(fetchDetail)
               </div>
               <div>
                 <div class="text-xs text-muted-foreground">{{ t('admin.resellerProfileDetail.profile.reviewer') }}</div>
-                <p class="mt-2 text-sm"><span class="font-mono">{{ profile.reviewed_by || '-' }}</span> · {{ formatDate(profile.reviewed_at) || '-' }}</p>
+                <p class="mt-2 text-sm">{{ profile.reviewed_by_parent_id ? t('admin.resellerProfiles.team.reviewer', { id: profile.reviewed_by_parent_id }) : profile.reviewed_by || '-' }} · {{ formatDate(profile.reviewed_at) || '-' }}</p>
               </div>
               <div>
                 <div class="text-xs text-muted-foreground">{{ t('admin.resellerProfileDetail.profile.createdUpdated') }}</div>
@@ -573,6 +586,13 @@ onMounted(fetchDetail)
           <div class="grid gap-2">
             <Label>{{ t('admin.resellerProfileDetail.editDialog.maxMarkup') }}</Label>
             <Input v-model="editForm.maxMarkup" inputmode="decimal" placeholder="0.00" />
+          </div>
+          <div v-if="profile?.status === RESELLER_PROFILE_STATUS_ACTIVE" class="rounded-lg border p-3 sm:col-span-2">
+            <div class="flex items-center justify-between gap-3">
+              <Label for="can-recruit">{{ t('admin.resellerProfiles.team.enable') }}</Label>
+              <Switch id="can-recruit" v-model="editForm.canRecruit" />
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.resellerProfiles.team.hint') }}</p>
           </div>
           <div class="grid gap-2 sm:col-span-2">
             <Label>{{ t('admin.resellerProfileDetail.editDialog.settlement') }}</Label>

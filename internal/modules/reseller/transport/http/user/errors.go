@@ -19,6 +19,7 @@ type mappedError struct {
 }
 
 var userManagementErrorRules = []mappedError{
+	{target: resellermodule.ErrProfileStatusInvalid, code: response.CodeBadRequest, key: "error.reseller_team_invalid"},
 	{target: resellermodule.ErrTeamInvalid, code: response.CodeBadRequest, key: "error.reseller_team_invalid"},
 	{target: resellermodule.ErrPriceBelowBase, code: response.CodeBadRequest, key: "error.reseller_price_invalid"},
 	{target: productcontract.ErrProductSKUInvalid, code: response.CodeBadRequest, key: "error.order_item_invalid"},

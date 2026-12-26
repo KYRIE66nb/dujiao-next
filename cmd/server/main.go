@@ -147,7 +147,7 @@ func main() {
 	}
 
 	// 自动迁移数据库表
-	if err := databasemigrations.AutoMigrate(); err != nil {
+	if err := databasemigrations.AutoMigrateForAccountMode(cfg.Reseller.Enabled && cfg.Reseller.IndependentAccounts); err != nil {
 		stdLog.Fatalf("数据库迁移失败: %v", err)
 	}
 

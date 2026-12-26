@@ -20,10 +20,12 @@ type ListFilter struct {
 
 // TenantScope 表示前台订单查询的分销租户范围。
 //
-// ResellerID == nil 明确表示主站范围: orders.reseller_id IS NULL。
+// ResellerID == nil 表示主站。独立账号模式下，主站原账号也可查本人历史分站订单。
+// 游客查询始终限定当前站点。
 // 后台列表不要使用该结构，后台 nil 语义是“不按分销商过滤”。
 type TenantScope struct {
-	ResellerID *uint
+	ResellerID          *uint
+	IndependentAccounts bool
 }
 
 // RefundRecordListFilter 查询订单退款记录的过滤条件。

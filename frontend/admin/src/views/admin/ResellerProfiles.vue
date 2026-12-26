@@ -27,7 +27,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { confirmAction } from '@/utils/confirm'
 import { notifyError, notifySuccess } from '@/utils/notify'
 import { formatDate, toRFC3339 } from '@/utils/format'
-import { getResellerProfileActionState, getResellerProfileStatusKey } from '@/utils/resellerManagement'
+import { getResellerProfileActionState, getResellerProfileStatusKey, isParentSuspension, recruitmentChange } from '@/utils/resellerManagement'
 import { adminUrl } from '@/utils/adminBase'
 
 const { t } = useI18n()
@@ -232,7 +232,7 @@ const submitEditProfile = async () => {
   operatingId.value = row.id
   try {
     await adminAPI.updateResellerProfile(row.id, {
-      can_recruit: row.parent_reseller_id || row.status !== 'active' ? undefined : editForm.canRecruit,
+      ...recruitmentChange(row, editForm.canRecruit),
       default_markup_percent: editForm.defaultMarkup.trim() || '0.00',
       max_markup_percent: editForm.maxMarkup.trim() || '0.00',
       settlement_status: editForm.settlementStatus,
@@ -353,8 +353,8 @@ onMounted(() => {
               <IdCell :value="item.id" />
               <div class="mt-1 whitespace-nowrap text-xs text-muted-foreground">
                 <a v-if="item.parent_reseller_id" class="text-primary hover:underline" :href="profileDetailLink(item.parent_reseller_id)">{{ t('admin.resellerProfiles.team.child', { id: item.parent_reseller_id }) }}</a>
-                <button v-else-if="item.can_recruit" class="text-primary hover:underline" @click="filters.parentId = String(item.id); handleSearch()">{{ t('admin.resellerProfiles.team.view') }}</button>
                 <span v-else>{{ t('admin.resellerProfiles.team.direct') }}</span>
+                <button class="mt-1 block text-primary hover:underline" @click="filters.parentId = String(item.id); handleSearch()">{{ t('admin.resellerProfiles.team.view') }}</button>
               </div>
             </TableCell>
             <TableCell class="min-w-[200px] px-6 py-4 text-xs text-muted-foreground">
@@ -380,13 +380,21 @@ onMounted(() => {
                 {{ settlementLabel(item.settlement_status) }}
               </span>
             </TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs">{{ item.default_markup_percent || '0.00' }}</TableCell>
+            <TableCell class="px-6 py-4 font-mono text-xs">
+              {{ item.default_markup_percent || '0.00' }}
+              <p v-if="item.parent_reseller_id" class="mt-1 whitespace-nowrap text-muted-foreground">
+                {{ t('admin.resellerProfiles.team.markup') }}: {{ item.supply_markup_percent != null ? item.supply_markup_percent + '%' : '—' }}
+              </p>
+            </TableCell>
             <TableCell class="px-6 py-4 font-mono text-xs">{{ item.max_markup_percent || '0.00' }}</TableCell>
             <TableCell class="px-6 py-4 text-xs text-muted-foreground">
               <p class="line-clamp-2 max-w-48 whitespace-normal wrap-anywhere">{{ item.apply_reason || '-' }}</p>
             </TableCell>
             <TableCell class="min-w-[180px] px-6 py-4 text-xs text-muted-foreground break-words">{{ item.reject_reason || '-' }}</TableCell>
-            <TableCell class="min-w-[140px] px-6 py-4 text-xs text-muted-foreground">{{ formatDate(item.reviewed_at) || '-' }}</TableCell>
+            <TableCell class="min-w-[140px] px-6 py-4 text-xs text-muted-foreground">
+              {{ formatDate(item.reviewed_at) || '-' }}
+              <p v-if="item.reviewed_by_parent_id" class="mt-1">{{ t('admin.resellerProfiles.team.reviewer', { id: item.reviewed_by_parent_id }) }}</p>
+            </TableCell>
             <TableCell class="min-w-[140px] px-6 py-4 text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</TableCell>
             <TableCell class="min-w-[220px] px-6 py-4 text-right">
               <div class="flex flex-wrap items-center justify-end gap-2">
@@ -424,10 +432,10 @@ onMounted(() => {
                 <Button
                   size="sm"
                   variant="outline"
-                  :disabled="operatingId === item.id || !getResellerProfileActionState(item.status).canDisable"
+                  :disabled="operatingId === item.id || !getResellerProfileActionState(item.status, item.reviewed_by_parent_id).canDisable"
                   @click="openReasonDialog(item, 'disable')"
                 >
-                  {{ t('admin.resellerProfiles.actions.disable') }}
+                  {{ t(isParentSuspension(item.status, item.reviewed_by_parent_id) ? 'admin.resellerProfiles.actions.platformDisable' : 'admin.resellerProfiles.actions.disable') }}
                 </Button>
                 <Button
                   size="sm"
@@ -483,6 +491,9 @@ onMounted(() => {
         <DialogHeader>
           <DialogTitle>{{ reasonAction === 'reject' ? t('admin.resellerProfiles.actions.rejectDialogTitle', { id: selectedProfile?.id || '-' }) : t('admin.resellerProfiles.actions.disableDialogTitle', { id: selectedProfile?.id || '-' }) }}</DialogTitle>
         </DialogHeader>
+        <p v-if="isParentSuspension(selectedProfile?.status, selectedProfile?.reviewed_by_parent_id)" class="text-sm text-muted-foreground">
+          {{ t('admin.resellerProfiles.actions.platformDisableHint') }}
+        </p>
         <div class="space-y-4">
           <div class="grid gap-2">
             <Label>{{ reasonAction === 'reject' ? t('admin.resellerProfiles.actions.rejectReasonPrompt') : t('admin.resellerProfiles.actions.disableReasonPrompt') }}</Label>
@@ -512,7 +523,7 @@ onMounted(() => {
             <Label>{{ t('admin.resellerProfiles.table.maxMarkup') }}</Label>
             <Input v-model="editForm.maxMarkup" inputmode="decimal" placeholder="0.00" />
           </div>
-          <div v-if="selectedProfile?.status === 'active' && !selectedProfile.parent_reseller_id" class="rounded-lg border p-3 sm:col-span-2">
+          <div v-if="selectedProfile?.status === RESELLER_PROFILE_STATUS_ACTIVE" class="rounded-lg border p-3 sm:col-span-2">
             <div class="flex items-center justify-between gap-3">
               <Label for="can-recruit">{{ t('admin.resellerProfiles.team.enable') }}</Label>
               <Switch id="can-recruit" v-model="editForm.canRecruit" />

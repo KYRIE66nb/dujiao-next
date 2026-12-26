@@ -37,7 +37,15 @@ func ResellerTenantMiddleware(resolver ResellerTenantResolver) gin.HandlerFunc {
 }
 
 func RequireMainTenantForResellerConsole() gin.HandlerFunc {
-	return RequireMainTenant("error.forbidden")
+	// 共享账号仅在主站管理；独立账号的 JWT 与账号所属站点已由登录中间件双重校验。
+	mainOnly := RequireMainTenant("error.forbidden")
+	return func(c *gin.Context) {
+		if resellercontract.RequestAccountSiteID(c.Request.Context()) != 0 {
+			c.Next()
+			return
+		}
+		mainOnly(c)
+	}
 }
 
 // RequireMainTenant 拒绝分销子站请求，用于仅在主站提供的能力（如推广返利）。

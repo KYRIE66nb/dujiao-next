@@ -426,7 +426,10 @@ onMounted(() => {
             <TableCell class="px-6 py-4">
               <IdCell :value="user.id" />
             </TableCell>
-            <TableCell class="min-w-[140px] px-6 py-4 text-foreground break-all">{{ user.email }}</TableCell>
+            <TableCell class="min-w-[140px] px-6 py-4 text-foreground break-all">
+              {{ user.email }}
+              <p class="mt-1 whitespace-nowrap text-xs text-muted-foreground">{{ user.site_reseller_id ? t('admin.users.storeAccount', { id: user.site_reseller_id }) : t('admin.users.mainAccount') }}</p>
+            </TableCell>
             <TableCell class="min-w-[160px] px-6 py-4 text-muted-foreground break-words">{{ user.display_name || '-' }}</TableCell>
             <TableCell class="px-6 py-4 text-xs">
               <span class="inline-flex rounded-full border px-2.5 py-1 text-xs" :class="statusClass(user.status)">

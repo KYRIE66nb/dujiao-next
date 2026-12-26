@@ -89,6 +89,7 @@ func (s *Service) bindVerifiedTelegram(userID uint, verified *telegramauthapp.Id
 	}
 	if current == nil {
 		current = &externalidentitydomain.Identity{
+			SiteResellerID: s.site.AccountSiteID,
 			UserID:         userID,
 			Provider:       verified.Provider,
 			ProviderUserID: verified.ProviderUserID,

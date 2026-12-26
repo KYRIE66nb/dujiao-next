@@ -172,6 +172,8 @@ order:
 
 reseller:
   enabled: false
+  # 所有分销站独立注册和登录；已有共享账号保留在主站。存在独立账号数据时不可切回共享模式。
+  independent_accounts: false
   # 主站域名列表。启用分销模式后，请把正式主站域名写入这里。
   # 命中 main_hosts 的请求按主站上下文处理；未命中则尝试解析 reseller_domains。
   main_hosts:

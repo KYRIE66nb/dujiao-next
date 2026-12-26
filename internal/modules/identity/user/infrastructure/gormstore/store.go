@@ -24,9 +24,9 @@ func New(db *gorm.DB) *Store {
 }
 
 // GetByEmail 根据邮箱获取用户
-func (r *Store) GetByEmail(email string) (*userdomain.User, error) {
+func (r *Store) GetByEmail(siteResellerID uint, email string) (*userdomain.User, error) {
 	var user userdomain.User
-	if err := r.db.Where("email = ? AND deleted_at IS NULL", email).First(&user).Error; err != nil {
+	if err := r.db.Where("site_reseller_id = ? AND email = ? AND deleted_at IS NULL", siteResellerID, email).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -69,11 +69,15 @@ func (r *Store) Update(user *userdomain.User) error {
 	if user == nil || user.ID == 0 {
 		return nil
 	}
-	return r.db.Model(&userdomain.User{}).
-		Where("id = ? AND deleted_at IS NULL", user.ID).
+	result := r.db.Model(&userdomain.User{}).
+		Where("id = ? AND site_reseller_id = ? AND deleted_at IS NULL", user.ID, user.SiteResellerID).
 		Select("*").
 		Omit("id", "deleted_at").
-		Updates(user).Error
+		Updates(user)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }
 
 // List 用户列表

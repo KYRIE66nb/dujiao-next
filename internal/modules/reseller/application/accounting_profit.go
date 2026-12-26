@@ -63,11 +63,51 @@ func (s *AccountingLedgerService) PostOrderProfit(store resellercontract.Account
 
 // 直属店沿用旧幂等键；上级独立记账，历史归属只取下单快照。
 func forEachPayee(snapshot *resellerdomain.OrderSnapshot, post func(*resellerdomain.OrderSnapshot, string) error) error {
+	if snapshot.ShareCount != len(snapshot.Shares) {
+		return resellercontract.ErrLedgerInvalidSnapshot
+	}
 	if snapshot.ParentResellerID != 0 {
 		if snapshot.ParentResellerID == snapshot.ResellerID || snapshot.ParentUserID == 0 || snapshot.ParentProfitAmount.Decimal.IsNegative() ||
 			!snapshot.ParentBaseAmount.Decimal.Add(snapshot.ParentProfitAmount.Decimal).Equal(snapshot.BaseAmount.Decimal) ||
 			!snapshot.BaseAmount.Decimal.Add(snapshot.ProfitAmount.Decimal).Equal(snapshot.ResellerAmount.Decimal) || snapshot.ProfitAmount.Decimal.IsNegative() {
 			return resellercontract.ErrLedgerInvalidSnapshot
+		}
+		if len(snapshot.Shares) > 0 {
+			seen := map[uint]bool{snapshot.ResellerID: true}
+			expected, downline := snapshot.BaseAmount.Decimal, snapshot.ResellerID
+			items, _ := snapshot.PricingSnapshotJSON["items"].([]interface{})
+			for i, share := range snapshot.Shares {
+				if share.OrderID != snapshot.OrderID || share.Position != i || share.ResellerID == 0 || share.UserID == 0 || seen[share.ResellerID] || share.DownlineID != downline ||
+					!share.SupplyAmount.Decimal.Equal(expected) || !share.CostAmount.IsPositive() || share.ProfitAmount.Decimal.IsNegative() ||
+					!share.CostAmount.Decimal.Add(share.ProfitAmount.Decimal).Equal(expected) || len(items) == 0 || len(share.ItemProfits) != len(items) {
+					return resellercontract.ErrLedgerInvalidSnapshot
+				}
+				if i == 0 && (share.ResellerID != snapshot.ParentResellerID || share.UserID != snapshot.ParentUserID || !share.CostAmount.Decimal.Equal(snapshot.ParentBaseAmount.Decimal)) {
+					return resellercontract.ErrLedgerInvalidSnapshot
+				}
+				sum := decimal.Zero
+				for _, raw := range share.ItemProfits {
+					n, err := decimal.NewFromString(raw)
+					if err != nil || n.IsNegative() || !n.Equal(n.Round(2)) {
+						return resellercontract.ErrLedgerInvalidSnapshot
+					}
+					sum = sum.Add(n)
+				}
+				if !sum.Equal(share.ProfitAmount.Decimal) {
+					return resellercontract.ErrLedgerInvalidSnapshot
+				}
+				seen[share.ResellerID] = true
+				expected, downline = share.CostAmount.Decimal, share.ResellerID
+			}
+			for i := len(snapshot.Shares) - 1; i >= 0; i-- {
+				share := snapshot.Shares[i]
+				parent := *snapshot
+				parent.ResellerID, parent.ResellerUserID, parent.ProfitAmount = share.ResellerID, share.UserID, share.ProfitAmount
+				if err := post(&parent, fmt.Sprintf(":supplier:%d", share.ResellerID)); err != nil {
+					return err
+				}
+			}
+			return post(snapshot, "")
 		}
 		parent := *snapshot
 		parent.ResellerID = snapshot.ParentResellerID
@@ -76,6 +116,8 @@ func forEachPayee(snapshot *resellerdomain.OrderSnapshot, post func(*resellerdom
 		if err := post(&parent, fmt.Sprintf(":supplier:%d", parent.ResellerID)); err != nil {
 			return err
 		}
+	} else if len(snapshot.Shares) > 0 {
+		return resellercontract.ErrLedgerInvalidSnapshot
 	}
 	return post(snapshot, "")
 }

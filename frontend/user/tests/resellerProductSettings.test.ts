@@ -9,7 +9,17 @@ import {
   summarizeEffectivePrice,
   summarizeSupplyPrice,
   validateResellerDefaultMarkup,
+  validateSupplyMarkup,
 } from '../src/utils/resellerProductSettings.ts'
+
+test('default supply distinguishes removal from a grant at cost and enforces its own cap', () => {
+  assert.deepEqual(validateSupplyMarkup('  '), { ok: true, value: '' })
+  assert.deepEqual(validateSupplyMarkup('0'), { ok: true, value: '0' })
+  assert.deepEqual(validateSupplyMarkup(' 10000.00 '), { ok: true, value: '10000.00' })
+  for (const invalid of ['10000.01', '-1', '0.001', '1e2']) {
+    assert.equal(validateSupplyMarkup(invalid).ok, false)
+  }
+})
 
 test('pricing mode label keys are stable', () => {
   assert.equal(getResellerPricingModeLabelKey('inherit'), 'inherit')

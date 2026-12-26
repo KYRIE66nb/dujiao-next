@@ -24,7 +24,7 @@ func (s *Service) ResetPassword(email, code, newPassword string) error {
 	if err := passwordpolicy.Validate(s.cfg.Security.PasswordPolicy.ValidationPolicy(), newPassword); err != nil {
 		return err
 	}
-	user, err := s.userRepo.GetByEmail(normalized)
+	user, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 	if err != nil {
 		return err
 	}
@@ -59,12 +59,9 @@ func (s *Service) ChangePassword(userID uint, oldPassword, newPassword string) e
 		return ErrNotFound
 	}
 
-	user, err := s.userRepo.GetByID(userID)
+	user, err := s.siteUserByID(userID)
 	if err != nil {
 		return err
-	}
-	if user == nil {
-		return ErrNotFound
 	}
 	mode, err := s.ResolvePasswordChangeMode(user)
 	if err != nil {
@@ -104,12 +101,9 @@ func (s *Service) UpdateProfile(userID uint, nickname, locale *string) (*userdom
 		return nil, ErrNotFound
 	}
 
-	user, err := s.userRepo.GetByID(userID)
+	user, err := s.siteUserByID(userID)
 	if err != nil {
 		return nil, err
-	}
-	if user == nil {
-		return nil, ErrNotFound
 	}
 
 	updated := false
@@ -148,12 +142,9 @@ func (s *Service) SendChangeEmailCode(ctx context.Context, userID uint, kind, ne
 	if s.emailService == nil {
 		return ErrEmailServiceNotConfigured
 	}
-	user, err := s.userRepo.GetByID(userID)
+	user, err := s.siteUserByID(userID)
 	if err != nil {
 		return err
-	}
-	if user == nil {
-		return ErrNotFound
 	}
 
 	if strings.TrimSpace(user.Locale) != "" {
@@ -178,7 +169,7 @@ func (s *Service) SendChangeEmailCode(ctx context.Context, userID uint, kind, ne
 		if strings.EqualFold(normalized, user.Email) {
 			return ErrEmailChangeInvalid
 		}
-		exist, err := s.userRepo.GetByEmail(normalized)
+		exist, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 		if err != nil {
 			return err
 		}
@@ -196,12 +187,9 @@ func (s *Service) ChangeEmail(userID uint, newEmail, oldCode, newCode string) (*
 	if userID == 0 {
 		return nil, ErrNotFound
 	}
-	user, err := s.userRepo.GetByID(userID)
+	user, err := s.siteUserByID(userID)
 	if err != nil {
 		return nil, err
-	}
-	if user == nil {
-		return nil, ErrNotFound
 	}
 	mode, err := s.ResolveEmailChangeMode(user)
 	if err != nil {
@@ -215,7 +203,7 @@ func (s *Service) ChangeEmail(userID uint, newEmail, oldCode, newCode string) (*
 	if strings.EqualFold(normalized, user.Email) {
 		return nil, ErrEmailChangeInvalid
 	}
-	exist, err := s.userRepo.GetByEmail(normalized)
+	exist, err := s.userRepo.GetByEmail(s.site.AccountSiteID, normalized)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +235,7 @@ func (s *Service) GetUserByID(id uint) (*userdomain.User, error) {
 	if id == 0 {
 		return nil, ErrNotFound
 	}
-	user, err := s.userRepo.GetByID(id)
+	user, err := s.siteUserByID(id)
 	if err != nil {
 		return nil, err
 	}

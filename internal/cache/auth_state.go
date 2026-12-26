@@ -17,6 +17,7 @@ const authStateCacheTTL = 10 * time.Minute
 // 该结构仅用于服务端 Redis 缓存
 // 字段保持简洁，避免重复查询数据库
 type UserAuthState struct {
+	SiteResellerID     uint   `json:"site_reseller_id"`
 	UserID             uint   `json:"user_id"`
 	Status             string `json:"status"`
 	TokenVersion       uint64 `json:"token_version"`
@@ -48,10 +49,11 @@ func BuildUserAuthState(user *userdomain.User) *UserAuthState {
 		return nil
 	}
 	state := &UserAuthState{
-		UserID:       user.ID,
-		Status:       user.Status,
-		TokenVersion: user.TokenVersion,
-		UpdatedAt:    time.Now().Unix(),
+		SiteResellerID: user.SiteResellerID,
+		UserID:         user.ID,
+		Status:         user.Status,
+		TokenVersion:   user.TokenVersion,
+		UpdatedAt:      time.Now().Unix(),
 	}
 	if user.TokenInvalidBefore != nil {
 		state.TokenInvalidBefore = user.TokenInvalidBefore.Unix()

@@ -47,7 +47,7 @@ func TestResellerOrderEmailDelivery(t *testing.T) {
 		}
 	}
 	must(err)
-	must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}, &resellerdomain.WithdrawRequest{}))
+	must(db.AutoMigrate(&resellerdomain.Profile{}, &resellerdomain.Domain{}, &resellerdomain.OrderShare{}, &resellerdomain.OrderSnapshot{}, &resellerdomain.LedgerEntry{}, &resellerdomain.BalanceAccount{}, &resellerdomain.WithdrawRequest{}))
 	now := time.Now()
 	owner := userdomain.User{Email: "seller@example.test", EmailVerifiedAt: &now, Locale: "zh-CN"}
 	must(db.Create(&owner).Error)

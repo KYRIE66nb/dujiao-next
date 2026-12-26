@@ -21,7 +21,7 @@
               {{ brandSiteName }}
             </span>
             <h1 class="mt-2.5 text-[26px] font-bold leading-tight tracking-[-0.025em]">{{ t('auth.register.title') }}</h1>
-            <p class="mt-1.5 text-sm text-muted-foreground">{{ t('auth.register.subtitle') }}</p>
+            <p class="mt-1.5 text-sm text-muted-foreground">{{ accountSubtitle }}</p>
           </div>
 
           <form class="space-y-5" @submit.prevent="handleRegister">
@@ -211,7 +211,7 @@ const {
   passwordStrength, error, sending, countdown,
   captchaPayload, turnstileToken, imageCaptchaRef, turnstileRef,
   captchaProvider, sendCodeCaptchaEnabled, turnstileSiteKey,
-  registrationEnabled, emailVerificationEnabled,
+  accountSubtitle, registrationEnabled, emailVerificationEnabled,
   emailDomainAllowlistEnabled, allowedEmailDomains, allowedEmailDomainsText, emailDomainSelectionRequired,
   touchRegistrationEmail, formValidation, handleCaptchaConfigStale, handleSendCode, handleRegister,
 } = useRegister()

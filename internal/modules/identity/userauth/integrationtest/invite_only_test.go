@@ -219,3 +219,62 @@ func TestInviteOnlySendVerifyCodeRequiresUsableCode(t *testing.T) {
 		t.Fatalf("sending a verify code must not consume the invite code")
 	}
 }
+
+func TestIndependentOAuthAndInviteTickets(t *testing.T) {
+	svc, db := setupInviteOnlyService(t)
+	createInviteCode(t, db, "SITES", 6)
+	for _, provider := range []string{"google", "telegram"} {
+		t.Run(provider, func(t *testing.T) {
+			login := func(site *userauthapp.Service) (*userauthapp.UserLoginResult, error) {
+				if provider == "google" {
+					return site.LoginVerifiedGoogle(verifiedGoogleIdentity("site@gmail.com", "site-subject", true))
+				}
+				return site.LoginVerifiedTelegram(tgIdentity("91009"))
+			}
+			users := map[uint]uint{}
+			for _, id := range []uint{0, 7, 8} {
+				local := svc.ForSite(id, id)
+				result, err := login(local)
+				if err != nil || !result.InviteRequired || result.Token != "" {
+					t.Fatalf("site %d must not log into another site's account: %v", id, err)
+				}
+				for _, other := range []uint{0, 7, 8} {
+					if other == id {
+						continue
+					}
+					if _, err := svc.ForSite(other, other).CompleteInviteRegistration(context.Background(), result.InviteTicket, "SITES"); !errors.Is(err, userauthapp.ErrInviteTicketInvalid) {
+						t.Fatalf("site %d accepted site %d ticket: %v", other, id, err)
+					}
+				}
+				done, err := local.CompleteInviteRegistration(context.Background(), result.InviteTicket, "SITES")
+				if err != nil || done.User.SiteResellerID != id || done.User.RegisteredResellerID != id {
+					t.Fatalf("site %d registration failed: %v", id, err)
+				}
+				users[id] = done.User.ID
+			}
+			for id, userID := range users {
+				result, err := login(svc.ForSite(id, id))
+				if err != nil || result.Token == "" || result.User.ID != userID {
+					t.Fatalf("site %d returned wrong user: %v", id, err)
+				}
+			}
+			if _, err := svc.ForSite(7, 7).GetUserByID(users[0]); !errors.Is(err, userauthapp.ErrNotFound) {
+				t.Fatalf("main profile exposed on site 7: %v", err)
+			}
+			if provider == "google" {
+				err := svc.ForSite(8, 8).UnbindGoogle(users[7])
+				if !errors.Is(err, userauthapp.ErrNotFound) {
+					t.Fatalf("cross-site unbind: %v", err)
+				}
+			} else {
+				user, identity, err := svc.ResolveTelegramChannelIdentity(userauthapp.TelegramChannelIdentityInput{ChannelUserID: "91009"})
+				if err != nil || user.ID != users[0] || identity.SiteResellerID != 0 {
+					t.Fatalf("bot must resolve the main account: %v", err)
+				}
+			}
+		})
+	}
+	if n := countUsers(t, db); n != 6 {
+		t.Fatalf("got %d users, want 6", n)
+	}
+}

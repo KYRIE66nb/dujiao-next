@@ -252,7 +252,7 @@ func matchesConfigHost(cached map[string]interface{}, tenant reseller.TenantCont
 		return true
 	}
 	info, ok := cached["tenant"].(map[string]interface{})
-	return ok && info["mode"] == "reseller" && info["host"] == tenant.Host && cached["app_version"] == version.Version
+	return ok && info["mode"] == "reseller" && info["host"] == tenant.Host && info["independent_accounts"] == tenant.IndependentAccounts && cached["app_version"] == version.Version
 }
 
 func stringValue(value interface{}) string {

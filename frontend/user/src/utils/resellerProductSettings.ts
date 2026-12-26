@@ -214,6 +214,10 @@ export type ResellerDefaultMarkupValidation =
   | { ok: true; value: string }
   | { ok: false; errorKey: 'invalid' | 'exceeded' }
 
+// A blank supply rate removes the default; zero explicitly supplies at cost.
+export const validateSupplyMarkup = (raw: string): ResellerDefaultMarkupValidation =>
+  raw.trim() === '' ? { ok: true, value: '' } : validateResellerDefaultMarkup(raw, 10000)
+
 export const validateResellerDefaultMarkup = (
   raw: string | number,
   maxMarkupPercent?: string | number | null,

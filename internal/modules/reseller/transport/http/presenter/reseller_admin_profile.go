@@ -1,6 +1,7 @@
 package presenter
 
 import (
+	"github.com/dujiao-next/internal/shared/money"
 	"time"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
@@ -15,6 +16,8 @@ type AdminResellerProfileUserResp struct {
 }
 
 type AdminResellerProfileResp struct {
+	SupplyMarkupPercent  *money.Amount                 `json:"supply_markup_percent"`
+	ReviewedByParentID   uint                          `json:"reviewed_by_parent_id"`
 	ParentResellerID     uint                          `json:"parent_reseller_id"`
 	CanRecruit           bool                          `json:"can_recruit"`
 	SupplyPaused         bool                          `json:"supply_paused"`
@@ -62,6 +65,7 @@ func NewAdminResellerProfileResp(profile *resellerdomain.Profile) *AdminReseller
 		return nil
 	}
 	resp := &AdminResellerProfileResp{
+		SupplyMarkupPercent: profile.SupplyMarkupPercent, ReviewedByParentID: profile.ReviewedByParentID,
 		ParentResellerID: profile.ParentResellerID, CanRecruit: profile.CanRecruit, SupplyPaused: profile.SupplyPaused,
 		ID:                   profile.ID,
 		UserID:               profile.UserID,

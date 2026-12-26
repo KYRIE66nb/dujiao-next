@@ -23,6 +23,7 @@ const (
 // redirect. Host-only cookies are not sufficient because deployments may
 // legitimately serve multiple tenants from one parent domain.
 type GoogleRedirectTenant struct {
+	AccountSiteID uint
 	Host          string
 	IsMain        bool
 	HasResellerID bool
@@ -302,6 +303,7 @@ func sameGoogleRedirectTenant(left, right GoogleRedirectTenant) bool {
 	return leftOK &&
 		rightOK &&
 		left.Host == right.Host &&
+		left.AccountSiteID == right.AccountSiteID &&
 		left.IsMain == right.IsMain &&
 		left.HasResellerID == right.HasResellerID &&
 		left.ResellerID == right.ResellerID

@@ -9,15 +9,22 @@ import (
 
 // Profile 分销商资料。
 type Profile struct {
-	ID                   uint              `gorm:"primarykey" json:"id"`
-	UserID               uint              `gorm:"not null;uniqueIndex" json:"user_id"`
-	ParentResellerID     uint              `gorm:"not null;default:0;index" json:"parent_reseller_id"`
-	CanRecruit           bool              `gorm:"not null;default:false" json:"can_recruit"`
-	InviteCode           *string           `gorm:"type:varchar(32);uniqueIndex" json:"-"`
-	SupplyPaused         bool              `gorm:"not null;default:false" json:"supply_paused"`
+	RecruitmentConfigured bool          `gorm:"not null;default:false" json:"-"`
+	ID                    uint          `gorm:"primarykey" json:"id"`
+	UserID                uint          `gorm:"not null;uniqueIndex" json:"user_id"`
+	ParentResellerID      uint          `gorm:"not null;default:0;index" json:"parent_reseller_id"`
+	CanRecruit            bool          `gorm:"not null;default:false" json:"can_recruit"`
+	InviteCode            *string       `gorm:"type:varchar(32);uniqueIndex" json:"-"`
+	SupplyPaused          bool          `gorm:"not null;default:false" json:"supply_paused"`
+	SupplyMarkupPercent   *money.Amount `gorm:"type:decimal(10,2)" json:"supply_markup_percent,omitempty"`
+	ReviewedByParentID    uint          `gorm:"not null;default:0" json:"reviewed_by_parent_id,omitempty"`
+	// 本次定价请求加载的上游链，由近到远；不可作为接口字段或持久化关联。
+	Suppliers            []*Profile        `gorm:"-" json:"-"`
+	HiddenSupply         map[string]bool   `gorm:"-" json:"-"`
 	SupplyPrices         map[string]string `gorm:"serializer:json;type:json" json:"-"`
 	Status               string            `gorm:"type:varchar(32);index;not null;default:'pending_review'" json:"status"`
 	ApplyReason          string            `gorm:"type:text" json:"apply_reason,omitempty"`
+	AppliedAt            *time.Time        `json:"-"`
 	RejectReason         string            `gorm:"type:text" json:"reject_reason,omitempty"`
 	DefaultMarkupPercent money.Amount      `gorm:"type:decimal(10,2);not null;default:0" json:"default_markup_percent"`
 	MaxMarkupPercent     money.Amount      `gorm:"type:decimal(10,2);not null;default:0" json:"max_markup_percent"`

@@ -35,14 +35,16 @@ func (r *Store) ListRegistrations(resellerID uint, page, pageSize int) ([]resell
 func (r *Store) ListSupplyOrders(parentID, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error) {
 	rows := []resellercontract.SupplyOrder{}
 	q := r.db.Table("reseller_order_snapshots s").Joins("JOIN orders o ON o.id=s.order_id AND o.deleted_at IS NULL").
-		Where("s.parent_reseller_id=? AND s.reseller_id=? AND s.deleted_at IS NULL AND o.paid_at IS NOT NULL", parentID, childID)
+		Joins("LEFT JOIN reseller_order_shares sh ON sh.order_id=s.order_id AND sh.reseller_id=? AND sh.downline_id=?", parentID, childID).
+		Where("s.deleted_at IS NULL AND o.paid_at IS NOT NULL").
+		Where("sh.id IS NOT NULL OR (s.share_count=0 AND s.parent_reseller_id=? AND s.reseller_id=?)", parentID, childID)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := applyPagination(q, page, 20).Select(`o.order_no,o.status,s.currency,s.created_at,s.parent_base_amount AS base,s.base_amount AS supply,
-		CASE WHEN s.profit_eligible THEN s.parent_profit_amount ELSE 0 END AS profit,
-		(SELECT COALESCE(SUM(l.amount),0) FROM reseller_ledger_entries l WHERE l.order_id=s.order_id AND l.reseller_id=s.parent_reseller_id
+	err := applyPagination(q, page, 20).Select(`o.order_no,o.status,s.currency,s.created_at,COALESCE(sh.cost_amount,s.parent_base_amount) AS base,COALESCE(sh.supply_amount,s.base_amount) AS supply,
+		CASE WHEN s.profit_eligible THEN COALESCE(sh.profit_amount,s.parent_profit_amount) ELSE 0 END AS profit,
+		(SELECT COALESCE(SUM(l.amount),0) FROM reseller_ledger_entries l WHERE l.order_id=s.order_id AND l.reseller_id=COALESCE(sh.reseller_id,s.parent_reseller_id)
 		AND l.type IN ('order_profit','refund_deduct') AND l.deleted_at IS NULL) AS net`).Order("s.id DESC").Scan(&rows).Error
 	return rows, total, err
 }
@@ -55,6 +57,11 @@ func (r *Store) CreateOrderSnapshot(snapshot *resellerdomain.OrderSnapshot) erro
 	profitEligible := snapshot.ProfitEligible
 	if err := r.db.Create(snapshot).Error; err != nil {
 		return err
+	}
+	if len(snapshot.Shares) > 0 {
+		if err := r.db.Create(&snapshot.Shares).Error; err != nil {
+			return err
+		}
 	}
 	if !profitEligible {
 		if err := r.db.Model(&resellerdomain.OrderSnapshot{}).
@@ -78,6 +85,14 @@ func (r *Store) GetOrderSnapshotByOrderID(orderID uint) (*resellerdomain.OrderSn
 			return nil, nil
 		}
 		return nil, err
+	}
+	if snapshot.ShareCount != 0 {
+		if err := r.db.Where("order_id = ?", orderID).Order("position").Find(&snapshot.Shares).Error; err != nil {
+			return nil, err
+		}
+		if len(snapshot.Shares) != snapshot.ShareCount {
+			return nil, resellercontract.ErrLedgerInvalidSnapshot
+		}
 	}
 	return &snapshot, nil
 }
