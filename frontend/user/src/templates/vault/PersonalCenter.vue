@@ -211,11 +211,7 @@
           <OrdersPanel v-else-if="currentSection === 'orders'" />
           <WalletPanel v-else-if="currentSection === 'wallet'" />
           <AffiliatePanel v-else-if="currentSection === 'affiliate'" />
-          <div v-else-if="currentSection === 'reseller' && canAccessResellerConsole" class="rounded-xl border bg-card p-[22px]">
-            <h2 class="text-lg font-bold">{{ t('resellerConsole.title') }}</h2>
-            <p class="mt-2 text-muted-foreground">{{ t('resellerConsole.dashboard.description') }}</p>
-            <Button as-child size="sm" class="mt-4 rounded-full"><RouterLink to="/reseller">{{ t('resellerConsole.nav.dashboard') }}</RouterLink></Button>
-          </div>
+          <StoreEnrollment v-else-if="currentSection === 'reseller'" :state="enrollment" :loading="enrollmentLoading" @refresh="loadEnrollment" />
           <GiftCardPanel v-else-if="currentSection === 'giftCard'" />
           <ApiPanel v-else-if="currentSection === 'api'" />
           <OrdersPanel v-else />
@@ -238,6 +234,7 @@ import WalletPanel from '../../views/personal/WalletPanel.vue'
 import GiftCardPanel from '../../views/personal/GiftCardPanel.vue'
 import AffiliatePanel from '../../views/personal/AffiliatePanel.vue'
 import ApiPanel from '../../views/personal/ApiPanel.vue'
+import StoreEnrollment from '../../views/personal/StoreEnrollment.vue'
 import { usePersonalCenter, type PersonalSection } from '../../composables/usePersonalCenter'
 
 const { t } = useI18n()
@@ -247,7 +244,7 @@ const props = withDefaults(defineProps<{ section?: PersonalSection }>(), {
 })
 
 const {
-  userProfileStore, canAccessResellerConsole, visibleSectionItems, currentSection, globalAlert,
+  userProfileStore, enrollment, enrollmentLoading, loadEnrollment, visibleSectionItems, currentSection, globalAlert,
   displayInitial, switchSection, statusLabel, statusVariant, formatMoney, formatDate,
   emailVerifiedLabel, emailVerifiedVariant, discountText, isImagePath, levelName, exclusivePriceItems,
   visibleExclusivePriceItems, hasMoreExclusivePrices, exclusivePriceExpanded, toggleExclusivePrices,

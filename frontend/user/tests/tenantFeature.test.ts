@@ -26,6 +26,15 @@ test('reseller subsite hides affiliate entry', () => {
   assert.deepEqual(visible.map((item) => item.key), ['overview', 'orders', 'wallet'])
 })
 
+test('a recruiting storefront offers only the reseller application entry', () => {
+  const visible = filterVisiblePersonalSections(sections, {
+    isResellerTenant: true,
+    canAccessResellerConsole: false,
+    canApplyAtStore: true,
+  })
+  assert.deepEqual(visible.map(item => item.key), ['overview', 'orders', 'reseller', 'wallet'])
+})
+
 test('non-reseller users never see the reseller console entry', () => {
   const visible = filterVisiblePersonalSections(sections, {
     isResellerTenant: false,

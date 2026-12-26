@@ -53,6 +53,84 @@ func newResellerManagementServiceForTest(db *gorm.DB) *ResellerManagementService
 	})
 }
 
+func TestStoreEnrollmentRequiresCurrentAuthorizedParent(t *testing.T) {
+	db := openResellerManagementServiceTestDB(t)
+	s := newResellerManagementServiceForTest(db)
+	parent := seedResellerAccountingProfile(t, db)
+	other := seedResellerAccountingProfile(t, db)
+	member := seedResellerManagementUser(t, db, "member@example.test")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind := func(p resellerdomain.Profile, host string) context.Context {
+		must(db.Create(&resellerdomain.Domain{ResellerID: p.ID, Domain: host, Type: "custom", Status: "active", VerificationStatus: "verified"}).Error)
+		return resellercontract.WithTenantContext(t.Context(), resellercontract.ResellerTenantContext(host, p.ID, p.UserID, host))
+	}
+	grant := func(id uint, enabled bool) {
+		_, err := s.UpdateProfileOperationalConfig(1, id, ResellerProfileUpdateInput{CanRecruit: &enabled})
+		must(err)
+	}
+	deny := func(ctx context.Context, uid uint) {
+		t.Helper()
+		if err := s.ApplyStoreEnrollment(ctx, uid, ""); !errors.Is(err, resellercontract.ErrTeamInvalid) {
+			t.Fatal("invalid enrollment accepted", err)
+		}
+	}
+	shop := bind(parent, "alpha.example.test")
+	second := bind(other, "beta.example.test")
+	deny(t.Context(), member.ID)
+	deny(shop, member.ID)
+	grant(parent.ID, true)
+	grant(other.ID, true)
+	deny(shop, parent.UserID)
+	deny(resellercontract.WithTenantContext(t.Context(), resellercontract.ResellerTenantContext("beta.example.test", parent.ID, parent.UserID, "")), member.ID)
+	state, err := s.GetStoreEnrollment(shop, member.ID)
+	must(err)
+	if !state.Visible || !state.CanApply || state.ConsoleURL != "" {
+		t.Fatal("missing enrollment", state)
+	}
+	must(s.ApplyStoreEnrollment(shop, member.ID, "first"))
+	must(s.ApplyStoreEnrollment(shop, member.ID, "duplicate"))
+	child, err := resellergormstore.New(db).GetProfileByUserID(member.ID)
+	must(err)
+	if child == nil || child.ParentResellerID != parent.ID || child.Status != "pending_review" || child.ApplyReason != "first" || child.CanRecruit {
+		t.Fatal("wrong parent or approval state")
+	}
+	deny(second, member.ID)
+	_, err = s.RejectProfile(1, child.ID, "needs details")
+	must(err)
+	deny(second, member.ID)
+	state, err = s.GetStoreEnrollment(second, member.ID)
+	must(err)
+	if state.Visible || state.RejectReason != "" {
+		t.Fatal("showed another store's application")
+	}
+	state, err = s.GetStoreEnrollment(shop, member.ID)
+	must(err)
+	if !state.CanApply || state.RejectReason != "needs details" {
+		t.Fatal("cannot reapply")
+	}
+	grant(parent.ID, false)
+	deny(shop, member.ID)
+	grant(parent.ID, true)
+	must(s.ApplyStoreEnrollment(shop, member.ID, "second"))
+	approved, err := s.ApproveProfile(t.Context(), 1, child.ID, ResellerApproveInput{})
+	must(err)
+	deny(second, member.ID)
+	state, err = s.GetStoreEnrollment(shop, member.ID)
+	must(err)
+	if state.CanApply || state.Status != "active" || state.ConsoleURL != "https://main.example.test/reseller" {
+		t.Fatal("bad console link", state)
+	}
+	third := seedResellerManagementUser(t, db, "third@example.test")
+	deny(bind(*approved.Profile, "third.example.test"), third.ID)
+	must(db.Model(&resellerdomain.Domain{}).Where("reseller_id = ?", parent.ID).Update("status", "disabled").Error)
+	deny(shop, third.ID)
+}
+
 func TestTeamRequiresConsentApprovalAndDirectOwnership(t *testing.T) {
 	db := openResellerManagementServiceTestDB(t)
 	s := newResellerManagementServiceForTest(db)

@@ -1,4 +1,4 @@
-import { computed, onMounted, ref, type Component } from 'vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Banknote, Home, ShoppingBag, Wallet, Gift, ShieldCheck, UserCircle, Megaphone, Key } from 'lucide-vue-next'
@@ -10,6 +10,15 @@ import type { PublicMemberLevel } from '../api'
 import { useLocalized } from './useProduct'
 import { formatSkuSpecValues } from '../utils/sku'
 import { filterVisiblePersonalSections } from '../utils/tenantFeature'
+import { resellerAPI } from '../api'
+
+export interface StoreEnrollmentState {
+  visible: boolean
+  can_apply: boolean
+  status?: string
+  reject_reason?: string
+  console_url?: string
+}
 
 export type PersonalSection = 'overview' | 'profile' | 'security' | 'orders' | 'wallet' | 'giftCard' | 'affiliate' | 'reseller' | 'api'
 
@@ -52,18 +61,29 @@ export function usePersonalCenter(sectionGetter: () => PersonalSection) {
     api: '/me/api',
   }
 
-  const canAccessResellerConsole = computed(() => appStore.canAccessResellerConsole)
+  const enrollment = ref<StoreEnrollmentState | null>(null)
+  const enrollmentLoading = ref(false)
+  const loadEnrollment = async () => {
+    if (!appStore.isResellerTenant || enrollmentLoading.value) return
+    enrollmentLoading.value = true
+    try {
+      enrollment.value = (await resellerAPI.storeEnrollment()).data.data
+    } catch {
+      enrollment.value = null
+    } finally {
+      enrollmentLoading.value = false
+    }
+  }
   const visibleSectionItems = computed(() => {
     return filterVisiblePersonalSections(sectionItems, {
       isResellerTenant: appStore.isResellerTenant,
-      canAccessResellerConsole: canAccessResellerConsole.value,
+      canAccessResellerConsole: appStore.canAccessResellerConsole,
+      canApplyAtStore: enrollment.value?.visible,
     })
   })
-  const currentSection = computed<PersonalSection>(() => {
-    if (sectionGetter() === 'reseller' && !canAccessResellerConsole.value) {
-      return 'overview'
-    }
-    return sectionGetter()
+  const currentSection = computed(sectionGetter)
+  watch(currentSection, section => {
+    if (section === 'reseller') void loadEnrollment()
   })
   const globalAlert = ref<PageAlert | null>(null)
 
@@ -194,12 +214,15 @@ export function usePersonalCenter(sectionGetter: () => PersonalSection) {
   }
 
   onMounted(() => {
+    void loadEnrollment()
     initialize()
   })
 
   return {
     userProfileStore,
-    canAccessResellerConsole,
+    enrollment,
+    enrollmentLoading,
+    loadEnrollment,
     visibleSectionItems,
     currentSection,
     globalAlert,

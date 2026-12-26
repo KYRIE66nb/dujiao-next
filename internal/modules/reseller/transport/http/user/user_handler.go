@@ -18,6 +18,8 @@ import (
 )
 
 type ManagementService interface {
+	GetStoreEnrollment(context.Context, uint) (resellermodule.StoreEnrollment, error)
+	ApplyStoreEnrollment(context.Context, uint, string) error
 	Team(uid uint, page int) ([]resellermodule.TeamMember, int64, error)
 	SupplyOrders(uid, childID uint, page int) ([]resellercontract.SupplyOrder, int64, error)
 	SetChildSupply(uid, childID uint, in resellermodule.SupplyChange) error
@@ -48,6 +50,39 @@ func NewUserHandler(management ManagementService, siteConfig SiteConfigService, 
 		panic("reseller user handler: required dependency is nil")
 	}
 	return &UserHandler{management: management, siteConfig: siteConfig, uploads: uploads}
+}
+
+func (h *UserHandler) GetStoreEnrollment(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	result, err := h.management.GetStoreEnrollment(c.Request.Context(), uid)
+	if err != nil {
+		respondUserManagementError(c, err, "error.user_fetch_failed")
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *UserHandler) ApplyStoreEnrollment(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason" binding:"max=500"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	if err := h.management.ApplyStoreEnrollment(c.Request.Context(), uid, req.Reason); err != nil {
+		respondUserManagementError(c, err, "error.save_failed")
+		return
+	}
+	response.Success(c, gin.H{"status": resellerdomain.ProfileStatusPendingReview})
 }
 
 type applyRequest struct {

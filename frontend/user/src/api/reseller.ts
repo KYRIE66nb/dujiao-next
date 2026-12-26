@@ -11,6 +11,8 @@ import type {
 } from './types'
 
 export const resellerAPI = {
+    storeEnrollment: () => userApi.get('/store-enrollment'),
+    applyAtStore: (reason: string) => userApi.post('/store-enrollment', { reason }),
     managementProfile: () => userApi.get('/reseller/profile'),
     team: (page = 1) => userApi.get('/reseller/team', { params: { page } }),
     supplyOrders: (id: number, page = 1) => userApi.get(`/reseller/team/${id}/orders`, { params: { page } }),

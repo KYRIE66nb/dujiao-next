@@ -1387,9 +1387,18 @@
     }
   },
   "resellerConsole": {
+    "enrollment": {
+      "title": "Apply to become a second-tier reseller",
+      "parent": "Supplying store",
+      "description": "Your application will be linked to the store above. No invite code is needed. Once the main site approves and your supplier sets prices, you can open your own store and set retail prices.",
+      "pending": "Your application is awaiting review by the main site. Return here to check the result.",
+      "approved": "Approved. Sign in with the same account on the main site to manage your store and payouts.",
+      "manage": "Open the main reseller center",
+      "unavailable": "This account cannot currently apply at this store."
+    },
     "team": {
       "title": "My resellers",
-      "summary": "Invitees apply with your code on the main site. Set their supply prices after the main store approves.",
+      "summary": "Users can apply directly in your store or enter your invite code on the main site. Set their supply prices after approval.",
       "code": "Supplier invitation code (optional)",
       "inviteHint": "Enter a code to apply for tier 2 or leave blank to apply for tier 1. Check the inviter before submitting.",
       "parent": "Tier 2 · Parent R#{id}",

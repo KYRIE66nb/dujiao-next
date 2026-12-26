@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -132,7 +134,99 @@ func (s *ManagementService) UpdateUserDefaultMarkup(userID uint, value string) (
 	return profile, nil
 }
 
+// StoreEnrollment 只投影当前登录人在当前分销站的申请进度。
+type StoreEnrollment struct {
+	Visible      bool   `json:"visible"`
+	CanApply     bool   `json:"can_apply"`
+	Status       string `json:"status,omitempty"`
+	RejectReason string `json:"reject_reason,omitempty"`
+	ConsoleURL   string `json:"console_url,omitempty"`
+}
+
+// 以解析后的租户为准，重新校验域名归属，避免缓存中的旧授权用于申请。
+func storeParent(repo resellercontract.ManagementStore, site resellercontract.TenantContext, uid uint, lock bool) (*resellerdomain.Profile, error) {
+	if !site.IsReseller() || *site.ResellerID == 0 || site.Host == "" || uid == 0 || uid == site.ResellerUserID {
+		return nil, nil
+	}
+	d, err := repo.FindDomainByHost(site.Host)
+	if err != nil || d == nil {
+		return nil, err
+	}
+	if lock {
+		d, err = repo.GetDomainByIDForUpdate(d.ID)
+		if err != nil || d == nil {
+			return nil, err
+		}
+	}
+	if d.Domain != site.Host || d.ResellerID != *site.ResellerID || d.Status != resellerdomain.DomainStatusActive || d.VerificationStatus != resellerdomain.DomainVerificationVerified {
+		return nil, nil
+	}
+	p := d.Profile
+	if lock {
+		p, err = repo.GetProfileForUpdate(d.ResellerID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if p == nil || p.ID != d.ResellerID || p.UserID != site.ResellerUserID || p.UserID == uid || p.ParentResellerID != 0 || p.Status != resellerdomain.ProfileStatusActive {
+		return nil, nil
+	}
+	return p, nil
+}
+
+func (s *ManagementService) GetStoreEnrollment(ctx context.Context, uid uint) (StoreEnrollment, error) {
+	var result StoreEnrollment
+	if !s.cfg.Enabled {
+		return result, nil
+	}
+	parent, err := storeParent(s.store, resellercontract.TenantOrMain(ctx), uid, false)
+	if err != nil || parent == nil {
+		return result, err
+	}
+	profile, err := s.store.GetProfileByUserID(uid)
+	if err != nil {
+		return result, err
+	}
+	open := s.cfg.SelfApplyEnabled && canInvite(parent)
+	if profile == nil {
+		return StoreEnrollment{Visible: open, CanApply: open}, nil
+	}
+	if profile.ParentResellerID != parent.ID {
+		// 同一账号只能有一份分销资料，不展示其他站的申请或审核内容。
+		return result, nil
+	}
+	result.Visible = true
+	result.Status = profile.Status
+	if profile.Status == resellerdomain.ProfileStatusRejected {
+		result.CanApply = open
+		result.RejectReason = profile.RejectReason
+	}
+	if profile.Status == resellerdomain.ProfileStatusActive {
+		for _, raw := range s.cfg.MainHosts {
+			host := resellercontract.NormalizeHost(raw)
+			if host != "localhost" && net.ParseIP(host) == nil && strings.Contains(host, ".") && !strings.ContainsAny(host, "/\\?#@:% ") {
+				result.ConsoleURL = (&url.URL{Scheme: "https", Host: host, Path: "/reseller"}).String()
+				break
+			}
+		}
+	}
+	return result, nil
+}
+
+func (s *ManagementService) ApplyStoreEnrollment(ctx context.Context, uid uint, reason string) error {
+	site := resellercontract.TenantOrMain(ctx)
+	if !site.IsReseller() || *site.ResellerID == 0 || site.ResellerUserID == uid {
+		return resellercontract.ErrTeamInvalid
+	}
+	_, err := s.applyUserReseller(uid, ResellerApplyInput{Reason: reason}, &site)
+	return err
+}
+
 func (s *ManagementService) ApplyUserReseller(userID uint, input ResellerApplyInput) (*resellerdomain.Profile, error) {
+	return s.applyUserReseller(userID, input, nil)
+}
+
+func (s *ManagementService) applyUserReseller(userID uint, input ResellerApplyInput, site *resellercontract.TenantContext) (*resellerdomain.Profile, error) {
 	if s == nil || s.store == nil || userID == 0 {
 		return nil, productcontract.ErrNotFound
 	}
@@ -154,14 +248,30 @@ func (s *ManagementService) ApplyUserReseller(userID uint, input ResellerApplyIn
 			if p == nil || p.Status == resellerdomain.ProfileStatusDisabled {
 				return resellercontract.ErrProfileInactive
 			}
-			if p.Status != resellerdomain.ProfileStatusRejected {
+			if site != nil && (p.ParentResellerID != *site.ResellerID || (p.Status != resellerdomain.ProfileStatusRejected && p.Status != resellerdomain.ProfileStatusPendingReview)) {
+				return resellercontract.ErrTeamInvalid
+			}
+			if site == nil && p.Status != resellerdomain.ProfileStatusRejected {
 				id = p.ID
 				return nil
 			}
 		} else {
 			p = &resellerdomain.Profile{UserID: userID, SettlementStatus: resellerdomain.SettlementStatusNormal}
 		}
-		if code != "" {
+		if site != nil {
+			parent, err := storeParent(tx, *site, userID, true)
+			if err != nil {
+				return err
+			}
+			if !canInvite(parent) {
+				return resellercontract.ErrTeamInvalid
+			}
+			if p.Status == resellerdomain.ProfileStatusPendingReview {
+				id = p.ID
+				return nil
+			}
+			p.ParentResellerID = parent.ID
+		} else if code != "" {
 			parent, err := tx.GetProfileByInviteCode(code)
 			if err != nil {
 				return err

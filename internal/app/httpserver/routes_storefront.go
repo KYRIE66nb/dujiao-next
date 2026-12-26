@@ -160,6 +160,10 @@ func registerStorefrontRoutes(
 		affiliateUser := user.Group("", middleware.RequireMainTenant("error.affiliate_not_supported_on_reseller_site"))
 		affiliatetransport.RegisterUserRoutes(affiliateUser, affiliateHandler)
 
+		enrollmentRule := authRule
+		enrollmentRule.Prefix = loginRule.Prefix + ":store-enrollment"
+		resellertransport.RegisterStoreEnrollmentRoutes(user, userResellerHandler,
+			middleware.RateLimitMiddleware(redisClient, enrollmentRule, middleware.KeyByUserIDAndIP))
 		resellerConsole := user.Group("/reseller")
 		resellerConsole.Use(middleware.RequireMainTenantForResellerConsole())
 		{

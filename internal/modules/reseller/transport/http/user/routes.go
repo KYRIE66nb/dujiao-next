@@ -2,6 +2,12 @@ package userhttp
 
 import "github.com/gin-gonic/gin"
 
+// 分销站仅提供当前账号的申请和进度查询，完整控制台仍受主站中间件保护。
+func RegisterStoreEnrollmentRoutes(user gin.IRoutes, handler *UserHandler, limit gin.HandlerFunc) {
+	user.GET("/store-enrollment", handler.GetStoreEnrollment)
+	user.POST("/store-enrollment", limit, handler.ApplyStoreEnrollment)
+}
+
 // RegisterUserConsoleRoutes 注册用户中心分销商控制台（入驻/域名/站点配置）路由。
 // 调用方必须传入已挂载登录鉴权与 RequireMainTenantForResellerConsole 的 RouterGroup。
 func RegisterUserConsoleRoutes(console gin.IRoutes, handler *UserHandler) {

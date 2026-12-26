@@ -226,8 +226,9 @@ const router = createRouter({
         {
             path: '/me/reseller',
             name: 'personal-center-reseller',
-            redirect: '/reseller',
-            meta: { requiresUserAuth: true, resellerConsole: true }
+            component: templateView('PersonalCenter', () => import('../views/PersonalCenter.vue')),
+            props: { section: 'reseller' },
+            meta: { requiresUserAuth: true }
         },
         {
             path: '/reseller',
@@ -352,8 +353,11 @@ router.beforeEach(async (to, _from, next) => {
         if (!userAuthStore.isAuthenticated) {
             const redirect = encodeURIComponent(to.fullPath)
             next(`/auth/login?redirect=${redirect}`)
+        } else if (to.name === 'personal-center-reseller' && !appStore.isResellerTenant) {
+            next(appStore.canAccessResellerConsole ? '/reseller' : '/me/orders')
         } else if (to.meta.resellerConsole && !appStore.canAccessResellerConsole) {
-            next('/me/orders')
+            const enrollment = to.name === 'reseller-apply' || to.name === 'reseller-dashboard'
+            next(appStore.isResellerTenant && enrollment ? '/me/reseller' : '/me/orders')
         } else {
             next()
         }

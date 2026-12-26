@@ -11,10 +11,10 @@ export const isAffiliateAvailableOnSite = (isResellerTenant: boolean): boolean =
 /** 按站点能力过滤个人中心侧栏入口。 */
 export function filterVisiblePersonalSections<T extends { key: string }>(
   items: T[],
-  options: { isResellerTenant: boolean; canAccessResellerConsole: boolean },
+  options: { isResellerTenant: boolean; canAccessResellerConsole: boolean; canApplyAtStore?: boolean },
 ): T[] {
   return items.filter((item) => {
-    if (item.key === 'reseller') return options.canAccessResellerConsole
+    if (item.key === 'reseller') return options.isResellerTenant ? options.canApplyAtStore === true : options.canAccessResellerConsole
     if (item.key === 'affiliate') return isAffiliateAvailableOnSite(options.isResellerTenant)
     return true
   })
