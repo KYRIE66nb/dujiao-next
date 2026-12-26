@@ -130,7 +130,16 @@ type ResellerSiteConfigProfileRefResp struct {
 	User             *ResellerSiteConfigOwnerUserResp `json:"user,omitempty"`
 }
 
+type SiteConfigDomainResp struct {
+	Domain             string `json:"domain"`
+	IsPrimary          bool   `json:"is_primary"`
+	Status             string `json:"status"`
+	VerificationStatus string `json:"verification_status"`
+}
+
 type AdminResellerSiteConfigResp struct {
+	Configured   bool                              `json:"configured"`
+	Domains      []SiteConfigDomainResp            `json:"domains,omitempty"`
 	ID           uint                              `json:"id"`
 	ResellerID   uint                              `json:"reseller_id"`
 	SiteName     string                            `json:"site_name"`
@@ -142,8 +151,8 @@ type AdminResellerSiteConfigResp struct {
 	FooterLinks  []interface{}                     `json:"footer_links"`
 	NavConfig    jsonmap.JSON                      `json:"nav_config"`
 	Profile      *ResellerSiteConfigProfileRefResp `json:"profile,omitempty"`
-	CreatedAt    time.Time                         `json:"created_at"`
-	UpdatedAt    time.Time                         `json:"updated_at"`
+	CreatedAt    time.Time                         `json:"created_at,omitzero"`
+	UpdatedAt    time.Time                         `json:"updated_at,omitzero"`
 }
 
 type ResellerProductSettingResp struct {
@@ -368,6 +377,7 @@ func NewAdminResellerSiteConfigResp(row *resellerdomain.SiteConfig) AdminReselle
 		}
 	}
 	return AdminResellerSiteConfigResp{
+		Configured:   row.ID != 0,
 		ID:           row.ID,
 		ResellerID:   row.ResellerID,
 		SiteName:     row.SiteName,
@@ -384,10 +394,16 @@ func NewAdminResellerSiteConfigResp(row *resellerdomain.SiteConfig) AdminReselle
 	}
 }
 
-func NewAdminResellerSiteConfigRespList(rows []resellerdomain.SiteConfig) []AdminResellerSiteConfigResp {
+func NewAdminResellerSiteConfigRespList(rows []resellerdomain.SiteConfigListItem) []AdminResellerSiteConfigResp {
 	result := make([]AdminResellerSiteConfigResp, 0, len(rows))
 	for i := range rows {
-		result = append(result, NewAdminResellerSiteConfigResp(&rows[i]))
+		item := NewAdminResellerSiteConfigResp(&rows[i].SiteConfig)
+		for _, d := range rows[i].Domains {
+			item.Domains = append(item.Domains, SiteConfigDomainResp{
+				Domain: d.Domain, IsPrimary: d.IsPrimary, Status: d.Status, VerificationStatus: d.VerificationStatus,
+			})
+		}
+		result = append(result, item)
 	}
 	return result
 }

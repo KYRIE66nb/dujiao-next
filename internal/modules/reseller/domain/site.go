@@ -47,3 +47,9 @@ type SiteConfig struct {
 }
 
 func (SiteConfig) TableName() string { return "reseller_site_configs" }
+
+// SiteConfigListItem 仅用于后台列表，以分销商 ID 关联域名，不参与迁移。
+type SiteConfigListItem struct {
+	SiteConfig
+	Domains []Domain `gorm:"foreignKey:ResellerID;references:ResellerID" json:"-"`
+}

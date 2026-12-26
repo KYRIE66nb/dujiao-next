@@ -23,7 +23,7 @@ type AdminSiteConfigService interface {
 }
 
 type SiteConfigDirectory interface {
-	ListSiteConfigs(filter resellercontract.SiteConfigListFilter) ([]resellerdomain.SiteConfig, int64, error)
+	ListSiteConfigs(filter resellercontract.SiteConfigListFilter) ([]resellerdomain.SiteConfigListItem, int64, error)
 	GetSiteConfigByResellerID(resellerID uint) (*resellerdomain.SiteConfig, error)
 	GetProfileByID(id uint) (*resellerdomain.Profile, error)
 }

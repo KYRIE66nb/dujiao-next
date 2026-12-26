@@ -31,6 +31,12 @@ import { formatDate } from '@/utils/format'
 import { getImageUrl } from '@/utils/image'
 import { notifyError, notifySuccess } from '@/utils/notify'
 import {
+  RESELLER_DOMAIN_STATUS_DISABLED,
+  RESELLER_DOMAIN_STATUS_PENDING_REVIEW,
+  RESELLER_DOMAIN_VERIFICATION_FAILED,
+  RESELLER_DOMAIN_VERIFICATION_VERIFIED,
+} from '@/constants/reseller'
+import {
   blankLocalizedText,
   canEditResellerSiteConfig,
   getLocalizedText,
@@ -152,6 +158,14 @@ const form = reactive<ResellerSiteConfigForm>(createBlankForm())
 const userLabel = (row: AdminResellerSiteConfig) => {
   const user = row.profile?.user
   return user?.email || user?.display_name || `#${row.profile?.user_id || row.reseller_id}`
+}
+
+const domainLabel = (domain: NonNullable<AdminResellerSiteConfig['domains']>[number]) => {
+  if (domain.status === RESELLER_DOMAIN_STATUS_DISABLED) return t('admin.resellerDomains.status.disabled')
+  if (domain.status === RESELLER_DOMAIN_STATUS_PENDING_REVIEW) return t('admin.resellerDomains.status.pendingReview')
+  if (domain.verification_status === RESELLER_DOMAIN_VERIFICATION_FAILED) return t('admin.resellerDomains.verification.failed')
+  if (domain.verification_status !== RESELLER_DOMAIN_VERIFICATION_VERIFIED) return t('admin.resellerDomains.verification.pending')
+  return domain.is_primary ? t('admin.resellerDomains.table.primary') : ''
 }
 
 const localized = (value?: AdminResellerLocalizedText | string | null) =>
@@ -358,7 +372,7 @@ onMounted(() => {
 
     <div class="rounded-xl border border-border bg-card p-4 shadow-sm">
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <div class="w-full md:w-60">
+        <div class="w-full md:w-72">
           <Input v-model="filters.keyword" :placeholder="t('admin.resellerSiteConfigs.filters.keyword')" @update:modelValue="debouncedSearch" />
         </div>
         <div class="w-full md:w-36">
@@ -372,16 +386,16 @@ onMounted(() => {
     </div>
 
     <div class="rounded-xl border border-border bg-card overflow-x-auto">
-      <Table class="min-w-[1120px]">
+      <Table class="min-w-[1030px]">
         <TableHeader class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
           <TableRow>
-            <TableHead class="px-6 py-3">{{ t('admin.resellerSiteConfigs.table.id') }}</TableHead>
-            <TableHead class="min-w-[190px] px-6 py-3">{{ t('admin.resellerSiteConfigs.table.reseller') }}</TableHead>
-            <TableHead class="min-w-[170px] px-6 py-3">{{ t('admin.resellerSiteConfigs.table.siteName') }}</TableHead>
-            <TableHead class="min-w-[150px] px-6 py-3">{{ t('admin.resellerSiteConfigs.table.logo') }}</TableHead>
-            <TableHead class="min-w-[150px] px-6 py-3">{{ t('admin.resellerSiteConfigs.table.favicon') }}</TableHead>
-            <TableHead class="min-w-[190px] px-6 py-3">{{ t('admin.resellerSiteConfigs.table.updatedAt') }}</TableHead>
-            <TableHead class="min-w-[160px] px-6 py-3 text-right">{{ t('admin.resellerSiteConfigs.table.action') }}</TableHead>
+            <TableHead class="min-w-[180px] px-5 py-3">{{ t('admin.resellerSiteConfigs.table.reseller') }}</TableHead>
+            <TableHead class="min-w-[200px] px-4 py-3">{{ t('admin.resellerSiteConfigs.table.domains') }}</TableHead>
+            <TableHead class="px-4 py-3">{{ t('admin.resellerSiteConfigs.table.status') }}</TableHead>
+            <TableHead class="min-w-[120px] px-4 py-3">{{ t('admin.resellerSiteConfigs.table.siteName') }}</TableHead>
+            <TableHead class="px-4 py-3">{{ t('admin.resellerSiteConfigs.table.logo') }} / {{ t('admin.resellerSiteConfigs.table.favicon') }}</TableHead>
+            <TableHead class="px-4 py-3">{{ t('admin.resellerSiteConfigs.table.updatedAt') }}</TableHead>
+            <TableHead class="px-5 py-3 text-right">{{ t('admin.resellerSiteConfigs.table.action') }}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody class="divide-y divide-border">
@@ -393,32 +407,41 @@ onMounted(() => {
             </TableRow>
           </template>
           <template v-else-if="rows.length">
-            <TableRow v-for="item in rows" :key="item.id">
-              <TableCell class="px-6 py-4">
-                <IdCell :value="item.id" />
-              </TableCell>
-              <TableCell class="px-6 py-4">
-                <div class="font-medium text-foreground">#{{ item.reseller_id }}</div>
+            <TableRow v-for="item in rows" :key="item.reseller_id">
+              <TableCell class="px-5 py-4">
+                <IdCell :value="item.reseller_id" />
                 <div class="text-xs text-muted-foreground break-all">{{ userLabel(item) }}</div>
               </TableCell>
-              <TableCell class="px-6 py-4">
-                <span class="text-sm text-foreground">{{ item.site_name || '-' }}</span>
+              <TableCell class="px-4 py-4">
+                <div v-if="item.domains?.length" class="space-y-1.5">
+                  <div v-for="domain in item.domains" :key="domain.domain" class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-mono text-xs break-all">{{ domain.domain }}</span>
+                    <span v-if="domainLabel(domain)" class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{{ domainLabel(domain) }}</span>
+                  </div>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">{{ t('admin.resellerSiteConfigs.unbound') }}</span>
               </TableCell>
-              <TableCell class="px-6 py-4">
-                <img v-if="item.logo" :src="getImageUrl(item.logo)" class="h-9 w-9 rounded border border-border bg-muted/30 object-contain" alt="logo" />
-                <span v-else class="text-xs text-muted-foreground">-</span>
+              <TableCell class="px-4 py-4">
+                <span class="inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs"
+                  :class="item.configured ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
+                  {{ t(item.configured ? 'admin.resellerSiteConfigs.custom' : 'admin.resellerSiteConfigs.default') }}
+                </span>
               </TableCell>
-              <TableCell class="px-6 py-4">
-                <img v-if="item.favicon" :src="getImageUrl(item.favicon)" class="h-9 w-9 rounded border border-border bg-muted/30 object-contain" alt="favicon" />
-                <span v-else class="text-xs text-muted-foreground">-</span>
+              <TableCell class="px-4 py-4 break-words">{{ item.site_name || '—' }}</TableCell>
+              <TableCell class="px-4 py-4">
+                <div v-if="item.logo || item.favicon" class="flex items-center gap-2">
+                  <img v-if="item.logo" :src="getImageUrl(item.logo)" class="h-9 w-9 rounded border object-contain" :alt="t('admin.resellerSiteConfigs.table.logo')" />
+                  <img v-if="item.favicon" :src="getImageUrl(item.favicon)" class="h-5 w-5 rounded object-contain" :alt="t('admin.resellerSiteConfigs.table.favicon')" />
+                </div>
+                <span v-else class="text-muted-foreground">—</span>
               </TableCell>
-              <TableCell class="px-6 py-4 text-sm text-muted-foreground">{{ formatDate(item.updated_at) }}</TableCell>
-              <TableCell class="px-6 py-4">
+              <TableCell class="px-4 py-4 text-sm text-muted-foreground">{{ item.configured ? formatDate(item.updated_at) : '—' }}</TableCell>
+              <TableCell class="px-5 py-4">
                 <div class="flex justify-end gap-2">
-                  <Button size="sm" variant="outline" :disabled="operatingId === item.reseller_id || !canEditResellerSiteConfig(item.profile)" @click="openEditor(item)">
-                    {{ t('admin.resellerSiteConfigs.actions.edit') }}
+                  <Button size="sm" :variant="item.configured ? 'outline' : 'default'" :disabled="operatingId === item.reseller_id || !canEditResellerSiteConfig(item.profile)" @click="openEditor(item)">
+                    {{ t(item.configured ? 'admin.resellerSiteConfigs.actions.edit' : 'admin.resellerSiteConfigs.actions.configure') }}
                   </Button>
-                  <Button size="sm" variant="outline" class="text-destructive" :disabled="operatingId === item.reseller_id" @click="resetConfig(item)">
+                  <Button v-if="item.configured" size="sm" variant="outline" class="text-destructive" :disabled="operatingId === item.reseller_id" @click="resetConfig(item)">
                     {{ t('admin.resellerSiteConfigs.actions.reset') }}
                   </Button>
                 </div>

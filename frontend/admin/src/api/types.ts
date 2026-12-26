@@ -950,6 +950,8 @@ export interface AdminResellerSiteConfigPayload {
 export interface AdminResellerSiteConfig extends Required<Pick<AdminResellerSiteConfigPayload, 'announcement' | 'support' | 'seo' | 'nav_config'>> {
   id: number
   reseller_id: number
+  configured: boolean
+  domains?: Pick<AdminResellerDomain, 'domain' | 'is_primary' | 'status' | 'verification_status'>[]
   site_name: string
   logo: string
   favicon: string
@@ -958,8 +960,8 @@ export interface AdminResellerSiteConfig extends Required<Pick<AdminResellerSite
     url?: string
   }>
   profile?: AdminResellerProfileRef
-  created_at: string
-  updated_at: string
+  created_at?: string
+  updated_at?: string
 }
 
 export interface AdminResellerProductSettingProduct {
