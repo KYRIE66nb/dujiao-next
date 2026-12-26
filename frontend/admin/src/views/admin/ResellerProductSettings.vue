@@ -524,6 +524,10 @@ onMounted(() => {
               <h2 class="text-sm font-semibold text-foreground">{{ t('admin.resellerProductSettings.columns.product') }}</h2>
               <span class="text-xs text-muted-foreground">#{{ detail.product.id }} / {{ detail.product.slug }}</span>
             </div>
+            <p class="mb-3 text-xs text-muted-foreground">
+              {{ t('admin.supply.price') }}: {{ detail.product.base_price_amount ?? detail.product.price_amount }}
+              <span v-if="detail.product.minimum_price_amount"> · {{ t('admin.supply.minimum') }}: {{ detail.product.minimum_price_amount }}</span>
+            </p>
             <div class="grid gap-3 lg:grid-cols-[minmax(180px,1fr)_120px_170px_repeat(3,minmax(120px,1fr))_minmax(150px,170px)] lg:items-end">
               <div>
                 <Label>{{ t('admin.resellerProductSettings.columns.product') }}</Label>
@@ -586,6 +590,10 @@ onMounted(() => {
                   <div class="mt-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-foreground">
                     {{ skuLabel(sku) }}
                   </div>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {{ t('admin.supply.price') }}: {{ sku.base_price_amount }}
+                    <span v-if="sku.minimum_price_amount"> · {{ t('admin.supply.minimum') }}: {{ sku.minimum_price_amount }}</span>
+                  </p>
                 </div>
                 <div>
                   <Label>{{ t('admin.resellerProductSettings.columns.listed') }}</Label>

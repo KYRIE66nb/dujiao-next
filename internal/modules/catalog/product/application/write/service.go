@@ -57,6 +57,7 @@ type UnitOfWork interface {
 
 // Options 描述商品写入应用服务依赖。
 type Options struct {
+	Resellers       ResellerDirectory
 	Products        ProductRepository
 	SKUs            SKURepository
 	Categories      CategoryRepository
@@ -66,6 +67,7 @@ type Options struct {
 
 // WriteService 编排商品创建、更新和 SKU 同步。
 type WriteService struct {
+	resellers       ResellerDirectory
 	products        ProductRepository
 	skus            SKURepository
 	categories      CategoryRepository
@@ -76,6 +78,7 @@ type WriteService struct {
 // NewWriteService 创建商品写入应用服务。
 func NewWriteService(options Options) *WriteService {
 	return &WriteService{
+		resellers:       options.Resellers,
 		products:        options.Products,
 		skus:            options.SKUs,
 		categories:      options.Categories,
@@ -86,6 +89,7 @@ func NewWriteService(options Options) *WriteService {
 
 // CreateProductInput 创建或完整更新商品的输入。
 type CreateProductInput struct {
+	ResellerPricing      *productdomain.ResellerPricing
 	CategoryID           uint
 	Slug                 string
 	SeoMetaJSON          map[string]interface{}
@@ -119,6 +123,7 @@ type CreateProductInput struct {
 
 // ProductSKUInput 描述商品 SKU 的完整写入值。
 type ProductSKUInput struct {
+	ResellerPricing *productdomain.ResellerPricing
 	ID              uint
 	SKUCode         string
 	SpecValuesJSON  map[string]interface{}

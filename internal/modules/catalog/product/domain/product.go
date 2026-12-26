@@ -11,16 +11,17 @@ import (
 
 // Product 商品表
 type Product struct {
-	ID                   uint                `gorm:"primarykey" json:"id"`                                                // 主键
-	CategoryID           uint                `gorm:"not null;index" json:"category_id"`                                   // 分类ID
-	Slug                 string              `gorm:"uniqueIndex;not null" json:"slug"`                                    // 唯一标识
-	SeoMetaJSON          jsonmap.JSON        `gorm:"type:json" json:"seo_meta"`                                           // SEO 元数据
-	TitleJSON            jsonmap.JSON        `gorm:"type:json;not null" json:"title"`                                     // 多语言标题
-	DescriptionJSON      jsonmap.JSON        `gorm:"type:json" json:"description"`                                        // 多语言描述
-	ContentJSON          jsonmap.JSON        `gorm:"type:json" json:"content"`                                            // 多语言详情（Markdown）
-	InstructionsJSON     jsonmap.JSON        `gorm:"type:json" json:"instructions"`                                       // 多语言交付后使用说明（仅订单详情可见）
-	PriceAmount          money.Amount        `gorm:"type:decimal(20,2);not null;default:0" json:"price_amount"`           // 价格金额
-	CostPriceAmount      money.Amount        `gorm:"type:decimal(20,2);not null;default:0" json:"cost_price_amount"`      // 成本价（取最低活跃SKU成本价）
+	ID                   uint                `gorm:"primarykey" json:"id"`                                           // 主键
+	CategoryID           uint                `gorm:"not null;index" json:"category_id"`                              // 分类ID
+	Slug                 string              `gorm:"uniqueIndex;not null" json:"slug"`                               // 唯一标识
+	SeoMetaJSON          jsonmap.JSON        `gorm:"type:json" json:"seo_meta"`                                      // SEO 元数据
+	TitleJSON            jsonmap.JSON        `gorm:"type:json;not null" json:"title"`                                // 多语言标题
+	DescriptionJSON      jsonmap.JSON        `gorm:"type:json" json:"description"`                                   // 多语言描述
+	ContentJSON          jsonmap.JSON        `gorm:"type:json" json:"content"`                                       // 多语言详情（Markdown）
+	InstructionsJSON     jsonmap.JSON        `gorm:"type:json" json:"instructions"`                                  // 多语言交付后使用说明（仅订单详情可见）
+	PriceAmount          money.Amount        `gorm:"type:decimal(20,2);not null;default:0" json:"price_amount"`      // 价格金额
+	CostPriceAmount      money.Amount        `gorm:"type:decimal(20,2);not null;default:0" json:"cost_price_amount"` // 成本价（取最低活跃SKU成本价）
+	ResellerPricing      *ResellerPricing    `gorm:"type:json;serializer:json" json:"-"`
 	WholesalePrices      WholesalePriceTiers `gorm:"type:json" json:"wholesale_prices"`                                   // 批发价阶梯
 	Images               jsonslice.Strings   `gorm:"type:json" json:"images"`                                             // 图片数组
 	Tags                 jsonslice.Strings   `gorm:"type:json" json:"tags"`                                               // 标签数组

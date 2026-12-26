@@ -78,6 +78,7 @@ func (s *WriteService) syncSingleProductSKU(
 	// 残留的返利比例既看不到也清不掉，却仍会被 ResolveAffiliateRate 优先采用。
 	// 因此合并时清空，回到「跟随商品 / 全站」语义。
 	target.AffiliateRatePercent = nil
+	target.ResellerPricing = nil
 	if strings.ToUpper(strings.TrimSpace(target.SKUCode)) != strings.ToUpper(productdomain.DefaultSKUCode) {
 		// 改名为 DEFAULT 前先清理同编码的软删除残留，否则会撞唯一索引。
 		if err := skuRepo.PurgeSoftDeletedByProductAndCode(productID, productdomain.DefaultSKUCode); err != nil {
@@ -139,6 +140,7 @@ func pickSingleModeTargetSKUIndex(skus []productdomain.ProductSKU) int {
 }
 
 type normalizedProductSKU struct {
+	ResellerPricing  *productdomain.ResellerPricing
 	ID               uint
 	SKUCode          string
 	SpecValuesJSON   jsonmap.JSON
@@ -228,8 +230,12 @@ func (s *WriteService) normalizeProductSKUInputs(inputs []ProductSKUInput, fulfi
 		if err := validateProductAffiliateRate(input.AffiliateRatePercent); err != nil {
 			return nil, decimal.Zero, 0, err
 		}
+		if err := validateSupplyRule(input.ResellerPricing, costPriceAmount); err != nil {
+			return nil, decimal.Zero, 0, err
+		}
 
 		normalized = append(normalized, normalizedProductSKU{
+			ResellerPricing:         input.ResellerPricing,
 			ID:                      input.ID,
 			SKUCode:                 skuCode,
 			SpecValuesJSON:          specValues,
@@ -321,6 +327,9 @@ func (s *WriteService) applyProductSKUsWithStockGuard(
 			existing.SpecValuesJSON = row.SpecValuesJSON
 			existing.PriceAmount = row.PriceAmount
 			existing.CostPriceAmount = row.CostPriceAmount
+			if row.ResellerPricing != nil {
+				existing.ResellerPricing = supplyRule(row.ResellerPricing)
+			}
 			// 未携带返利比例时保留 SKU 现有值，避免旧页面提交时清空配置。
 			if row.AffiliateRatePercentSet {
 				existing.AffiliateRatePercent = row.AffiliateRatePercent
@@ -343,6 +352,9 @@ func (s *WriteService) applyProductSKUsWithStockGuard(
 			existing.SpecValuesJSON = row.SpecValuesJSON
 			existing.PriceAmount = row.PriceAmount
 			existing.CostPriceAmount = row.CostPriceAmount
+			if row.ResellerPricing != nil {
+				existing.ResellerPricing = supplyRule(row.ResellerPricing)
+			}
 			if row.AffiliateRatePercentSet {
 				existing.AffiliateRatePercent = row.AffiliateRatePercent
 			}
@@ -363,6 +375,7 @@ func (s *WriteService) applyProductSKUsWithStockGuard(
 			return err
 		}
 		item := productdomain.ProductSKU{
+			ResellerPricing:      supplyRule(row.ResellerPricing),
 			ProductID:            productID,
 			SKUCode:              row.SKUCode,
 			SpecValuesJSON:       row.SpecValuesJSON,

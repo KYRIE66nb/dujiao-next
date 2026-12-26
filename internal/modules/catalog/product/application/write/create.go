@@ -101,6 +101,7 @@ func (s *WriteService) Create(input CreateProductInput) (*productdomain.Product,
 	}
 
 	product := productdomain.Product{
+		ResellerPricing:      supplyRule(input.ResellerPricing),
 		CategoryID:           input.CategoryID,
 		Slug:                 input.Slug,
 		SeoMetaJSON:          jsonmap.JSON(input.SeoMetaJSON),
@@ -135,6 +136,12 @@ func (s *WriteService) Create(input CreateProductInput) (*productdomain.Product,
 		product.ManualFormSchemaJSON = normalizedSchemaJSON
 	}
 
+	if err := s.validateResellers(input); err != nil {
+		return nil, err
+	}
+	if err := validateSupplyRule(product.ResellerPricing, costPriceAmount); err != nil {
+		return nil, err
+	}
 	if err := s.transactions.WithinTransaction(func(repositories TransactionRepositories) error {
 		productRepo := repositories.Products
 		skuRepo := repositories.SKUs
@@ -149,15 +156,18 @@ func (s *WriteService) Create(input CreateProductInput) (*productdomain.Product,
 		} else if err := s.syncSingleProductSKU(skuRepo, cardSecretRepo, product.ID, fulfillmentType, priceAmount, costPriceAmount, &manualStockTotal); err != nil {
 			return err
 		}
-		if input.WholesalePrices != nil {
-			var skus []productdomain.ProductSKU
-			if skuRepo != nil {
-				var err error
-				skus, err = skuRepo.ListByProduct(product.ID, false)
-				if err != nil {
-					return err
-				}
+		var skus []productdomain.ProductSKU
+		if skuRepo != nil && (input.WholesalePrices != nil || product.ResellerPricing != nil) {
+			var err error
+			skus, err = skuRepo.ListByProduct(product.ID, false)
+			if err != nil {
+				return err
 			}
+		}
+		if err := validateProductSupply(&product, skus); err != nil {
+			return err
+		}
+		if input.WholesalePrices != nil {
 			wholesalePrices, err := productdomain.NormalizeWholesalePricesForSKUs(wholesaleInputs, skus)
 			if err != nil {
 				return err

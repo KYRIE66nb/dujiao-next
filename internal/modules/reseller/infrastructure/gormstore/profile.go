@@ -20,6 +20,12 @@ func (r *Store) CreateProfile(profile *resellerdomain.Profile) error {
 	return r.db.Create(profile).Error
 }
 
+func (r *Store) CountResellerProfiles(ids []uint) (int64, error) {
+	var count int64
+	err := r.db.Model(&resellerdomain.Profile{}).Where("id IN ? AND deleted_at IS NULL", ids).Count(&count).Error
+	return count, err
+}
+
 // GetProfileByID 按 ID 获取分销商资料。
 func (r *Store) GetProfileByID(id uint) (*resellerdomain.Profile, error) {
 	if id == 0 {

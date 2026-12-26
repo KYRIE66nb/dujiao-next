@@ -26,7 +26,14 @@ export interface AdminCategory {
 }
 
 // --- Product ---
+export interface AdminResellerPricing {
+  supply_price?: string
+  minimum_price?: string
+  overrides?: Array<{ reseller_id: number; price: string }>
+}
+
 export interface AdminProductSKU {
+  reseller_pricing?: AdminResellerPricing
   id: number
   product_id: number
   sku_code: string
@@ -54,6 +61,7 @@ export interface AdminWholesalePrice {
 }
 
 export interface AdminProduct {
+  reseller_pricing?: AdminResellerPricing
   id: number
   category_id: number
   slug: string
@@ -955,6 +963,8 @@ export interface AdminResellerSiteConfig extends Required<Pick<AdminResellerSite
 }
 
 export interface AdminResellerProductSettingProduct {
+  base_price_amount?: string
+  minimum_price_amount?: string
   id: number
   slug: string
   title: LocalizedText
@@ -995,6 +1005,7 @@ export interface AdminResellerProductSettingRule {
 }
 
 export interface AdminResellerProductSettingSKU {
+  minimum_price_amount?: string
   id: number
   sku_code: string
   spec_values: Record<string, string>

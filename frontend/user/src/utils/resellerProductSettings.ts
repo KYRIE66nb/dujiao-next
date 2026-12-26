@@ -12,6 +12,7 @@ type ResellerProductSettingDataLike = {
 
 type ResellerProductSettingSKULike = {
   id?: number
+  base_price_amount?: string
   is_active?: boolean
   effective_price_amount?: string
   setting?: ResellerProductSettingDataLike | null
@@ -167,6 +168,12 @@ export const countActiveSkus = (detail?: ResellerProductSettingDetailLike | null
   const skus = detail?.skus || []
   if (skus.length === 0) return 1
   return skus.filter((sku) => sku.is_active !== false).length
+}
+
+export const summarizeSupplyPrice = (skus: ResellerProductSettingSKULike[], fallback: string) => {
+  const values = sortMoneyValues(uniqueMoneyValues(skus.filter(isSkuListed).map(sku => sku.base_price_amount ?? '')))
+  if (!values.length) return fallback
+  return values.length === 1 ? values[0]! : `${values[0]} - ${values[values.length - 1]}`
 }
 
 export const summarizeProductEffectivePrice = (

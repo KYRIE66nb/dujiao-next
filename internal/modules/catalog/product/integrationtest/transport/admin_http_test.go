@@ -114,6 +114,15 @@ func (s *paymentChannelStore) ListByIDs(ids []uint) ([]paymentdomain.PaymentChan
 	return rows, err
 }
 
+type testResellerDirectory struct{}
+
+func (testResellerDirectory) CountResellerProfiles(ids []uint) (int64, error) {
+	if len(ids) == 1 && ids[0] == 7 {
+		return 1, nil
+	}
+	return 0, nil
+}
+
 func setupAdminProductHandlerTest(t *testing.T) (*producthttp.AdminProductHandler, *gorm.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -172,6 +181,7 @@ func setupAdminProductHandlerTest(t *testing.T) (*producthttp.AdminProductHandle
 			},
 		}),
 		WriteService: productwrite.NewWriteService(productwrite.Options{
+			Resellers:       testResellerDirectory{},
 			Products:        productStore,
 			SKUs:            skuStore,
 			Categories:      categoryStore,
@@ -186,6 +196,65 @@ func setupAdminProductHandlerTest(t *testing.T) (*producthttp.AdminProductHandle
 
 	h := producthttp.NewAdminProductHandler(facade, facade, facade, nil, mappingStore, skuMappingStore)
 	return h, db
+}
+
+func TestAdminResellerPricingWriteAndVisibility(t *testing.T) {
+	handler, db := setupAdminProductHandlerTest(t)
+	category := categorydomain.Category{Slug: "supply", NameJSON: jsonmap.JSON{"zh-CN": "supply"}}
+	if err := db.Create(&category).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.POST("/products", handler.CreateProduct)
+	router.GET("/products/:id", handler.GetAdminProduct)
+	router.PUT("/products/:id", handler.UpdateProduct)
+	request := func(method, path, body string, expected int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var envelope struct {
+			Status int `json:"status_code"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil || rec.Code != 200 || envelope.Status != expected {
+			t.Fatalf("%s %s: %s", method, path, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	body := func(rule, skuRule string) string {
+		return fmt.Sprintf(`{"category_id":%d,"slug":"supply","title":{"zh-CN":"supply"},"price_amount":100,"purchase_type":"guest","fulfillment_type":"manual",%s"skus":[{%s"sku_code":"A","price_amount":100,"cost_price_amount":60}]}`, category.ID, rule, skuRule)
+	}
+	defaults := `"reseller_pricing":{"supply_price":"80.25","minimum_price":90,"overrides":[{"reseller_id":7,"price":"75.25"}]},`
+	skuRule := `"reseller_pricing":{"supply_price":"79.50"},`
+	request("POST", "/products", body(defaults, skuRule), 0)
+	var saved productdomain.Product
+	if err := db.First(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/products/%d", saved.ID)
+	encoded, err := json.Marshal(saved)
+	if err != nil || strings.Contains(string(encoded), "reseller_pricing") || strings.Contains(string(encoded), "75.25") {
+		t.Fatal("private supply configuration leaked")
+	}
+	request("PUT", path, body("", ""), 0)
+	detail := request("GET", path, "", 0)
+	for _, part := range []string{`"supply_price":"80.25"`, `"price":"75.25"`, `"supply_price":"79.5"`, `"minimum_price":"90"`} {
+		if !strings.Contains(detail, part) {
+			t.Fatalf("missing %s in %s", part, detail)
+		}
+	}
+	for _, rule := range []string{`{"supply_price":"59.99"}`, `{"minimum_price":"-1"}`, `{"supply_price":"75.555"}`, `{"overrides":[{"reseller_id":77,"price":"70"}]}`, `{"overrides":[{"reseller_id":7,"price":70},{"reseller_id":7,"price":71}]}`} {
+		request("PUT", path, body(`"reseller_pricing":`+rule+",", ""), 400)
+	}
+	if !strings.Contains(request("GET", path, "", 0), "75.25") {
+		t.Fatal("failed write lost existing prices")
+	}
+	clear := `"reseller_pricing":{},`
+	request("PUT", path, body(clear, clear), 0)
+	if strings.Contains(request("GET", path, "", 0), "reseller_pricing") {
+		t.Fatal("clear did not remove overrides")
+	}
 }
 
 func TestBatchUpdateProductStatusReturnsFailureReasons(t *testing.T) {

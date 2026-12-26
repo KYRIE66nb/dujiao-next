@@ -323,6 +323,7 @@ export interface ResellerProductSettingData {
 }
 
 export interface ResellerProductSettingSKUData {
+    minimum_price_amount?: string
     id: number
     sku_code: string
     spec_values: Record<string, unknown>
@@ -333,6 +334,8 @@ export interface ResellerProductSettingSKUData {
 }
 
 export interface ResellerProductSettingProductData {
+    base_price_amount?: string
+    minimum_price_amount?: string
     id: number
     slug: string
     title: Record<string, string>

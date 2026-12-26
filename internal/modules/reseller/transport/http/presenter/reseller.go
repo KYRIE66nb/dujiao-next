@@ -5,6 +5,7 @@ import (
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 
+	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 
 	"github.com/dujiao-next/internal/shared/jsonmap"
@@ -160,21 +161,24 @@ type ResellerProductSettingResp struct {
 }
 
 type ResellerProductSettingProductResp struct {
-	ID          uint         `json:"id"`
-	Slug        string       `json:"slug"`
-	Title       jsonmap.JSON `json:"title"`
-	PriceAmount string       `json:"price_amount"`
-	IsActive    bool         `json:"is_active"`
+	BasePriceAmount    string       `json:"base_price_amount"`
+	MinimumPriceAmount string       `json:"minimum_price_amount,omitempty"`
+	ID                 uint         `json:"id"`
+	Slug               string       `json:"slug"`
+	Title              jsonmap.JSON `json:"title"`
+	PriceAmount        string       `json:"price_amount"`
+	IsActive           bool         `json:"is_active"`
 }
 
 type ResellerProductSettingSKUResp struct {
-	ID              uint                        `json:"id"`
-	SKUCode         string                      `json:"sku_code"`
-	SpecValues      jsonmap.JSON                `json:"spec_values"`
-	BasePriceAmount string                      `json:"base_price_amount"`
-	IsActive        bool                        `json:"is_active"`
-	Setting         *ResellerProductSettingResp `json:"setting,omitempty"`
-	EffectivePrice  string                      `json:"effective_price_amount,omitempty"`
+	MinimumPriceAmount string                      `json:"minimum_price_amount,omitempty"`
+	ID                 uint                        `json:"id"`
+	SKUCode            string                      `json:"sku_code"`
+	SpecValues         jsonmap.JSON                `json:"spec_values"`
+	BasePriceAmount    string                      `json:"base_price_amount"`
+	IsActive           bool                        `json:"is_active"`
+	Setting            *ResellerProductSettingResp `json:"setting,omitempty"`
+	EffectivePrice     string                      `json:"effective_price_amount,omitempty"`
 }
 
 type ResellerProductSettingDetailResp struct {
@@ -184,6 +188,7 @@ type ResellerProductSettingDetailResp struct {
 }
 
 type ResellerProductSettingDTOInput struct {
+	ResellerID       uint
 	Product          productdomain.Product
 	Settings         []resellerdomain.ProductSetting
 	EffectiveBySKUID map[uint]string
@@ -387,34 +392,45 @@ func NewAdminResellerSiteConfigRespList(rows []resellerdomain.SiteConfig) []Admi
 
 func NewResellerProductSettingDetailResp(input ResellerProductSettingDTOInput) ResellerProductSettingDetailResp {
 	productSetting := findResellerProductSetting(input.Settings, 0)
+	terms := productcontract.PricesForReseller(&input.Product, nil, input.ResellerID)
 	resp := ResellerProductSettingDetailResp{
 		Product: ResellerProductSettingProductResp{
-			ID:          input.Product.ID,
-			Slug:        input.Product.Slug,
-			Title:       input.Product.TitleJSON,
-			PriceAmount: input.Product.PriceAmount.String(),
-			IsActive:    input.Product.IsActive,
+			BasePriceAmount: terms.Supply.StringFixed(2),
+			ID:              input.Product.ID,
+			Slug:            input.Product.Slug,
+			Title:           input.Product.TitleJSON,
+			PriceAmount:     input.Product.PriceAmount.String(),
+			IsActive:        input.Product.IsActive,
 		},
 		SKUs: make([]ResellerProductSettingSKUResp, 0, len(input.Product.SKUs)),
+	}
+	if terms.Minimum.IsPositive() {
+		resp.Product.MinimumPriceAmount = terms.Minimum.StringFixed(2)
 	}
 	if productSetting != nil {
 		resp.ProductSetting = newResellerProductSettingResp(*productSetting, input.EffectiveBySKUID[0], input.RuleBySKUID[0])
 	}
 	for i := range input.Product.SKUs {
 		sku := input.Product.SKUs[i]
+		skuTerms := productcontract.PricesForReseller(&input.Product, &sku, input.ResellerID)
+		minimum := ""
+		if skuTerms.Minimum.IsPositive() {
+			minimum = skuTerms.Minimum.StringFixed(2)
+		}
 		setting := findResellerProductSetting(input.Settings, sku.ID)
 		var settingResp *ResellerProductSettingResp
 		if setting != nil {
 			settingResp = newResellerProductSettingResp(*setting, input.EffectiveBySKUID[sku.ID], input.RuleBySKUID[sku.ID])
 		}
 		resp.SKUs = append(resp.SKUs, ResellerProductSettingSKUResp{
-			ID:              sku.ID,
-			SKUCode:         sku.SKUCode,
-			SpecValues:      sku.SpecValuesJSON,
-			BasePriceAmount: sku.PriceAmount.String(),
-			IsActive:        sku.IsActive,
-			Setting:         settingResp,
-			EffectivePrice:  input.EffectiveBySKUID[sku.ID],
+			ID:                 sku.ID,
+			SKUCode:            sku.SKUCode,
+			SpecValues:         sku.SpecValuesJSON,
+			BasePriceAmount:    skuTerms.Supply.StringFixed(2),
+			MinimumPriceAmount: minimum,
+			IsActive:           sku.IsActive,
+			Setting:            settingResp,
+			EffectivePrice:     input.EffectiveBySKUID[sku.ID],
 		})
 	}
 	return resp

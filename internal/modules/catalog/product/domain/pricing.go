@@ -13,6 +13,17 @@ import (
 
 var ErrWholesalePriceInvalid = errors.New("wholesale price invalid")
 
+type ResellerSupplyPrice struct {
+	ResellerID uint            `json:"reseller_id"`
+	Price      decimal.Decimal `json:"price"`
+}
+
+type ResellerPricing struct {
+	SupplyPrice  *decimal.Decimal      `json:"supply_price,omitempty"`
+	MinimumPrice *decimal.Decimal      `json:"minimum_price,omitempty"`
+	Overrides    []ResellerSupplyPrice `json:"overrides,omitempty"`
+}
+
 // WholesalePriceInput 描述一个待校验并持久化的批发价阶梯。
 type WholesalePriceInput struct {
 	SKUID       uint

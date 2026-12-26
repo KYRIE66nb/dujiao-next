@@ -114,6 +114,49 @@ func testOrderBuildResult(items ...struct {
 	}
 }
 
+func TestResellerSupplyDisplayOrderParity(t *testing.T) {
+	profile := testResellerProfile()
+	profile.DefaultMarkupPercent = money.FromDecimal(decimal.Zero)
+	base, minimum, skuSupply := decimal.NewFromInt(85), decimal.NewFromInt(90), decimal.NewFromInt(83)
+	product := productdomain.Product{ID: 1, ResellerPricing: &productdomain.ResellerPricing{SupplyPrice: &base, MinimumPrice: &minimum, Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: 10, Price: decimal.NewFromInt(81)}}}}
+	sku := productdomain.ProductSKU{ID: 11, ProductID: 1, PriceAmount: money.FromDecimal(decimal.NewFromInt(100)), CostPriceAmount: money.FromDecimal(decimal.NewFromInt(60)), IsActive: true,
+		ResellerPricing: &productdomain.ResellerPricing{SupplyPrice: &skuSupply, Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: 10, Price: decimal.NewFromInt(80)}}}}
+	product.SKUs = []productdomain.ProductSKU{sku}
+	repo := &resellerPricingRepoStub{profile: profile}
+	resolver := NewResellerPricingResolver(repo)
+	for _, test := range []struct {
+		mode    string
+		amount  int64
+		want    string
+		invalid error
+	}{
+		{"inherit", 0, "100.00", nil}, {"markup_percent", 25, "100.00", nil}, {"fixed_markup", 12, "92.00", nil},
+		{"fixed_price", 90, "90.00", nil}, {"fixed_price", 89, "", ErrResellerPriceBelowBase}, {"fixed_price", 121, "", ErrResellerMarkupExceeded},
+	} {
+		amount := money.FromDecimal(decimal.NewFromInt(test.amount))
+		repo.settings = []resellerdomain.ProductSetting{{ProductID: 1, SKUID: 11, IsListed: true, PricingMode: test.mode, MarkupPercent: amount, FixedMarkupAmount: amount, FixedPriceAmount: amount}}
+		batch, err := resolver.LoadDisplayPricingBatch(testResellerTenant(), []productdomain.Product{product})
+		if err != nil {
+			t.Fatal(err)
+		}
+		display, err := resolver.ResolveDisplayPrices(testResellerTenant(), &product, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := &orderBuildResult{Plans: []childOrderPlan{{Product: &product, SKU: &sku, Item: orderdomain.OrderItem{Quantity: 1}}}}
+		ctx, err := resolver.ApplyToOrderBuildResult(testResellerTenant(), 123, result)
+		if test.invalid != nil {
+			if !errors.Is(err, test.invalid) || display.Visible {
+				t.Fatalf("invalid price %d visible=%t err=%v", test.amount, display.Visible, err)
+			}
+			continue
+		}
+		if err != nil || !display.Visible || display.DisplayPrice.String() != test.want || result.TotalAmount.StringFixed(2) != test.want || ctx.BaseAmount.StringFixed(2) != "80.00" {
+			t.Fatalf("mode=%s display=%+v order=%+v err=%v", test.mode, display, ctx, err)
+		}
+	}
+}
+
 func TestResellerPricingResolverMainTenantNoop(t *testing.T) {
 	repo := &resellerPricingRepoStub{profile: testResellerProfile()}
 	resolver := NewResellerPricingResolver(repo)

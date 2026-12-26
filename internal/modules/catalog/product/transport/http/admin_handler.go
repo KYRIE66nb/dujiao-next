@@ -189,18 +189,41 @@ func (h *AdminProductHandler) GetAdminProduct(c *gin.Context) {
 	h.applyUpstreamDisplayTypes(temp)
 	*product = temp[0]
 
-	response.Success(c, product)
+	response.Success(c, adminProductDetail(product))
+}
+
+type adminSKU struct {
+	productdomain.ProductSKU
+	Pricing *productdomain.ResellerPricing `json:"reseller_pricing,omitempty"`
+}
+
+type adminProduct struct {
+	productdomain.Product
+	Pricing *productdomain.ResellerPricing `json:"reseller_pricing,omitempty"`
+	SKUs    []adminSKU                     `json:"skus,omitempty"`
+}
+
+func adminProductDetail(product *productdomain.Product) *adminProduct {
+	if product == nil {
+		return nil
+	}
+	detail := &adminProduct{Product: *product, Pricing: product.ResellerPricing}
+	for _, sku := range product.SKUs {
+		detail.SKUs = append(detail.SKUs, adminSKU{ProductSKU: sku, Pricing: sku.ResellerPricing})
+	}
+	return detail
 }
 
 // ====================  商品管理  ====================
 
 type ProductSKURequest struct {
-	ID               uint                   `json:"id"`
-	SKUCode          string                 `json:"sku_code" binding:"required"`
-	SpecValuesJSON   map[string]interface{} `json:"spec_values"`
-	PriceAmount      float64                `json:"price_amount" binding:"required"`
-	CostPriceAmount  float64                `json:"cost_price_amount"`
-	ManualStockTotal *int                   `json:"manual_stock_total"`
+	ResellerPricing  *productdomain.ResellerPricing `json:"reseller_pricing"`
+	ID               uint                           `json:"id"`
+	SKUCode          string                         `json:"sku_code" binding:"required"`
+	SpecValuesJSON   map[string]interface{}         `json:"spec_values"`
+	PriceAmount      float64                        `json:"price_amount" binding:"required"`
+	CostPriceAmount  float64                        `json:"cost_price_amount"`
+	ManualStockTotal *int                           `json:"manual_stock_total"`
 	// AffiliateRatePercent 为 SKU 级返利比例；未携带表示保留现有比例，显式 null 表示继承商品/全站比例。
 	AffiliateRatePercent json.RawMessage `json:"affiliate_rate_percent"`
 	IsActive             *bool           `json:"is_active"`
@@ -216,27 +239,28 @@ type WholesalePriceRequest struct {
 
 // CreateProductRequest 创建商品请求
 type CreateProductRequest struct {
-	CategoryID          uint                     `json:"category_id" binding:"required"`
-	Slug                string                   `json:"slug" binding:"required"`
-	SeoMetaJSON         map[string]interface{}   `json:"seo_meta"`
-	TitleJSON           map[string]interface{}   `json:"title" binding:"required"`
-	DescriptionJSON     map[string]interface{}   `json:"description"`
-	ContentJSON         map[string]interface{}   `json:"content"`
-	InstructionsJSON    map[string]interface{}   `json:"instructions"`
-	ManualFormSchema    map[string]interface{}   `json:"manual_form_schema"`
-	PriceAmount         float64                  `json:"price_amount" binding:"required"`
-	CostPriceAmount     float64                  `json:"cost_price_amount"`
-	WholesalePrices     *[]WholesalePriceRequest `json:"wholesale_prices"`
-	Images              []string                 `json:"images"`
-	Tags                []string                 `json:"tags"`
-	PurchaseType        string                   `json:"purchase_type"`
-	MinPurchaseQuantity *int                     `json:"min_purchase_quantity"`
-	MaxPurchaseQuantity *int                     `json:"max_purchase_quantity"`
-	StockDisplayMode    string                   `json:"stock_display_mode"`
-	FulfillmentType     string                   `json:"fulfillment_type"`
-	ManualStockTotal    *int                     `json:"manual_stock_total"`
-	SKUs                []ProductSKURequest      `json:"skus"`
-	PaymentChannelIDs   []uint                   `json:"payment_channel_ids"`
+	ResellerPricing     *productdomain.ResellerPricing `json:"reseller_pricing"`
+	CategoryID          uint                           `json:"category_id" binding:"required"`
+	Slug                string                         `json:"slug" binding:"required"`
+	SeoMetaJSON         map[string]interface{}         `json:"seo_meta"`
+	TitleJSON           map[string]interface{}         `json:"title" binding:"required"`
+	DescriptionJSON     map[string]interface{}         `json:"description"`
+	ContentJSON         map[string]interface{}         `json:"content"`
+	InstructionsJSON    map[string]interface{}         `json:"instructions"`
+	ManualFormSchema    map[string]interface{}         `json:"manual_form_schema"`
+	PriceAmount         float64                        `json:"price_amount" binding:"required"`
+	CostPriceAmount     float64                        `json:"cost_price_amount"`
+	WholesalePrices     *[]WholesalePriceRequest       `json:"wholesale_prices"`
+	Images              []string                       `json:"images"`
+	Tags                []string                       `json:"tags"`
+	PurchaseType        string                         `json:"purchase_type"`
+	MinPurchaseQuantity *int                           `json:"min_purchase_quantity"`
+	MaxPurchaseQuantity *int                           `json:"max_purchase_quantity"`
+	StockDisplayMode    string                         `json:"stock_display_mode"`
+	FulfillmentType     string                         `json:"fulfillment_type"`
+	ManualStockTotal    *int                           `json:"manual_stock_total"`
+	SKUs                []ProductSKURequest            `json:"skus"`
+	PaymentChannelIDs   []uint                         `json:"payment_channel_ids"`
 	// AffiliateRatePercent 为商品级返利比例：未携带表示保留现有比例，null 表示继承全站，0 表示不参与返利。
 	AffiliateRatePercent json.RawMessage `json:"affiliate_rate_percent"`
 	// IsAffiliateEnabled 是已废弃的旧开关，仅在未携带 affiliate_rate_percent 时生效：
@@ -299,6 +323,7 @@ func toProductSKUInputs(items []ProductSKURequest) ([]productwrite.ProductSKUInp
 			return nil, err
 		}
 		result = append(result, productwrite.ProductSKUInput{
+			ResellerPricing:         item.ResellerPricing,
 			ID:                      item.ID,
 			SKUCode:                 item.SKUCode,
 			SpecValuesJSON:          item.SpecValuesJSON,
@@ -333,6 +358,7 @@ func toCreateProductInput(req *CreateProductRequest) (productwrite.CreateProduct
 		return productwrite.CreateProductInput{}, err
 	}
 	return productwrite.CreateProductInput{
+		ResellerPricing:         req.ResellerPricing,
 		CategoryID:              req.CategoryID,
 		Slug:                    req.Slug,
 		SeoMetaJSON:             req.SeoMetaJSON,
@@ -377,6 +403,10 @@ func (h *AdminProductHandler) CreateProduct(c *gin.Context) {
 
 	product, err := h.writer.Create(input)
 	if err != nil {
+		if errors.Is(err, productcontract.ErrResellerPricingInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.product_reseller_pricing_invalid", nil)
+			return
+		}
 		if errors.Is(err, productcontract.ErrSlugExists) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.slug_exists", nil)
 			return
@@ -433,7 +463,7 @@ func (h *AdminProductHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, product)
+	response.Success(c, adminProductDetail(product))
 }
 
 // UpdateProduct 更新商品
@@ -454,6 +484,10 @@ func (h *AdminProductHandler) UpdateProduct(c *gin.Context) {
 
 	product, err := h.writer.Update(id, input)
 	if err != nil {
+		if errors.Is(err, productcontract.ErrResellerPricingInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.product_reseller_pricing_invalid", nil)
+			return
+		}
 		if errors.Is(err, productcontract.ErrNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
 			return
@@ -514,7 +548,7 @@ func (h *AdminProductHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, product)
+	response.Success(c, adminProductDetail(product))
 }
 
 // QuickUpdateProductRequest 快速更新商品请求

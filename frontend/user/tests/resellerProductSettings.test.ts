@@ -7,6 +7,7 @@ import {
   normalizeResellerProductSettingsPagination,
   normalizeResellerProductSettingForm,
   summarizeEffectivePrice,
+  summarizeSupplyPrice,
   validateResellerDefaultMarkup,
 } from '../src/utils/resellerProductSettings.ts'
 
@@ -44,6 +45,15 @@ test('payload builder trims empty rows by explicit sku scope', () => {
 test('effective price summary prefers explicit effective price', () => {
   assert.equal(summarizeEffectivePrice({ effective_price_amount: '128.00', pricing_mode: 'fixed_price' }), '128.00')
   assert.equal(summarizeEffectivePrice(null), '-')
+})
+
+test('supply range uses only listed SKU prices and handles inherited prices', () => {
+  assert.equal(summarizeSupplyPrice([], '100.00'), '100.00')
+  assert.equal(summarizeSupplyPrice([
+    { base_price_amount: '115.00' },
+    { base_price_amount: '80.00' },
+    { base_price_amount: '40.00', setting: { is_listed: false } },
+  ], '100.00'), '80.00 - 115.00')
 })
 
 test('reset response is not treated as product setting detail', () => {

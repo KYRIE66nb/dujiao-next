@@ -4,7 +4,51 @@ import (
 	"time"
 
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
+	"github.com/shopspring/decimal"
 )
+
+type ResellerTerms struct {
+	CustomSupply bool
+	Retail       decimal.Decimal
+	Supply       decimal.Decimal
+	Minimum      decimal.Decimal
+	Cost         decimal.Decimal
+}
+
+func PricesForReseller(product *productdomain.Product, sku *productdomain.ProductSKU, resellerID uint) ResellerTerms {
+	retail, cost := product.PriceAmount, product.CostPriceAmount
+	rules := []*productdomain.ResellerPricing{product.ResellerPricing}
+	if sku != nil {
+		retail, cost = sku.PriceAmount, sku.CostPriceAmount
+		rules = append(rules, sku.ResellerPricing)
+	}
+	terms := ResellerTerms{Retail: retail.Decimal, Supply: retail.Decimal, Cost: cost.Decimal}
+	for _, rule := range rules {
+		if rule == nil {
+			continue
+		}
+		if rule.SupplyPrice != nil {
+			terms.Supply = *rule.SupplyPrice
+			terms.CustomSupply = true
+		}
+		if rule.MinimumPrice != nil {
+			terms.Minimum = *rule.MinimumPrice
+		}
+	}
+	for _, rule := range rules {
+		if rule == nil {
+			continue
+		}
+		for _, special := range rule.Overrides {
+			if special.ResellerID == resellerID {
+				terms.Supply = special.Price
+				terms.CustomSupply = true
+				break
+			}
+		}
+	}
+	return terms
+}
 
 // ListFilter 描述 Catalog 商品列表的持久化筛选条件。
 //

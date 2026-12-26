@@ -133,6 +133,24 @@ func TestUserProductSettingHandlerMapsInactiveProfile(t *testing.T) {
 	}
 }
 
+func TestResellerSeesOnlyOwnSupplyTerms(t *testing.T) {
+	minimum := decimal.NewFromInt(95)
+	detail := &resellermodule.ProductSettingDetail{
+		Profile: &resellerdomain.Profile{ID: 10},
+		Product: productdomain.Product{ID: 3, ResellerPricing: &productdomain.ResellerPricing{
+			MinimumPrice: &minimum, Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: 10, Price: decimal.NewFromInt(80)}, {ResellerID: 11, Price: decimal.NewFromInt(77)}},
+		}, SKUs: []productdomain.ProductSKU{{ID: 7, ProductID: 3, IsActive: true, PriceAmount: money.FromDecimal(decimal.NewFromInt(100))}}},
+	}
+	handler := userhttp.NewUserProductSettingHandler(&productSettingStub{detail: detail})
+	ctx, rec := newProductSettingHandlerContext(http.MethodGet, "/api/v1/reseller/product-settings/3", nil, 9)
+	ctx.Params = gin.Params{{Key: "product_id", Value: "3"}}
+	handler.GetProductSetting(ctx)
+	body := rec.Body.String()
+	if strings.Count(body, `"base_price_amount":"80.00"`) != 2 || !strings.Contains(body, `"minimum_price_amount":"95.00"`) || strings.Contains(body, "overrides") || strings.Contains(body, "77.00") {
+		t.Fatalf("unexpected terms: %s", body)
+	}
+}
+
 func TestAdminProductSettingHandlerRecordsAuditOnSave(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	detail := &resellermodule.ProductSettingDetail{

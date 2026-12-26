@@ -8,6 +8,7 @@ var (
 	ErrSlugExists                   = errors.New("slug exists")
 	ErrProductCategoryInvalid       = errors.New("product category invalid")
 	ErrProductPriceInvalid          = errors.New("product price invalid")
+	ErrResellerPricingInvalid       = errors.New("invalid supply price, minimum retail price or reseller")
 	ErrProductPurchaseInvalid       = errors.New("product purchase invalid")
 	ErrProductPurchaseLimitInvalid  = errors.New("product purchase limit invalid")
 	ErrProductStockDisplayInvalid   = errors.New("product stock display invalid")

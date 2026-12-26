@@ -8,17 +8,16 @@ import (
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 
 	"github.com/dujiao-next/internal/logger"
-	resellerapplication "github.com/dujiao-next/internal/modules/reseller/application"
+	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
 )
 
 const (
-	resellerRuleSourceSKU     = resellerapplication.RuleSourceSKU
-	resellerRuleSourceProduct = resellerapplication.RuleSourceProduct
-	resellerRuleSourceProfile = resellerapplication.RuleSourceProfile
-	resellerRuleSourceInherit = resellerapplication.RuleSourceInherit
+	resellerRuleSourceSKU     = resellercontract.RuleSourceSKU
+	resellerRuleSourceProduct = resellercontract.RuleSourceProduct
+	resellerRuleSourceProfile = resellercontract.RuleSourceProfile
 )
 
 // ResellerPricingResolver resolves reseller-facing prices before order transactions.
@@ -78,12 +77,10 @@ func (r *ResellerPricingResolver) ApplyToOrderBuildResult(tenant resellercontrac
 			return nil, ErrResellerProductNotListed
 		}
 
-		baseUnit := plan.SKU.PriceAmount.Decimal.Round(2)
-		resellerUnit, rule, err := resolveResellerUnitAmount(profile, productSetting, skuSetting, baseUnit)
+		terms := productcontract.PricesForReseller(plan.Product, plan.SKU, profile.ID)
+		baseUnit := terms.Supply.Round(2)
+		resellerUnit, rule, err := resellercontract.Quote(profile, productSetting, skuSetting, terms)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateResellerUnitAmount(profile, plan.SKU, baseUnit, resellerUnit); err != nil {
 			return nil, err
 		}
 		quantity := decimal.NewFromInt(int64(plan.Item.Quantity))
@@ -207,10 +204,7 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 			result.HiddenSKUIDs[sku.ID] = true
 			continue
 		}
-		price, _, err := resolveResellerUnitAmount(batch.Profile, productSetting, skuSetting, sku.PriceAmount.Decimal.Round(2))
-		if err == nil {
-			err = validateResellerUnitAmount(batch.Profile, &sku, sku.PriceAmount.Decimal.Round(2), price)
-		}
+		price, _, err := resellercontract.Quote(batch.Profile, productSetting, skuSetting, productcontract.PricesForReseller(product, &sku, batch.Profile.ID))
 		if err != nil {
 			// 定价配置可能在保存后因基准价/成本价/上限调整而失效；
 			// 展示路径不应整单失败，仅隐藏该 SKU 并记录告警，便于运营发现需修正的脏配置。
@@ -232,7 +226,7 @@ func (r *ResellerPricingResolver) ResolveDisplayPrices(tenant resellercontract.T
 		}
 	}
 	if len(product.SKUs) == 0 {
-		price, _, err := resolveResellerUnitAmount(batch.Profile, productSetting, nil, product.PriceAmount.Decimal.Round(2))
+		price, _, err := resellercontract.Quote(batch.Profile, productSetting, nil, productcontract.PricesForReseller(product, nil, batch.Profile.ID))
 		if err != nil {
 			logger.Warnw("reseller_display_price_product_hidden",
 				"reseller_id", batch.Profile.ID,
@@ -276,14 +270,6 @@ func (r *ResellerPricingResolver) applySelfDealingRisk(ctx *resellercontract.Ord
 
 func buildSettingIndexes(settings []resellerdomain.ProductSetting) (map[uint]*resellerdomain.ProductSetting, map[resellercontract.SettingKey]*resellerdomain.ProductSetting) {
 	return resellercontract.BuildSettingIndexes(settings)
-}
-
-func resolveResellerUnitAmount(profile *resellerdomain.Profile, productSetting *resellerdomain.ProductSetting, skuSetting *resellerdomain.ProductSetting, baseUnit decimal.Decimal) (decimal.Decimal, resellerapplication.PricingRule, error) {
-	return resellerapplication.ResolveUnitAmount(profile, productSetting, skuSetting, baseUnit)
-}
-
-func validateResellerUnitAmount(profile *resellerdomain.Profile, sku *productdomain.ProductSKU, baseUnit decimal.Decimal, resellerUnit decimal.Decimal) error {
-	return resellerapplication.ValidateUnitAmount(profile, sku, baseUnit, resellerUnit)
 }
 
 func collectOrderPlanIDs(plans []childOrderPlan) ([]uint, []uint) {

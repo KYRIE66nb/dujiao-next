@@ -292,6 +292,56 @@ func TestPreviewOrderResellerUsesResellerFacingTotals(t *testing.T) {
 	}
 }
 
+func TestResellerSupplyPriceSnapshotAndMainRetail(t *testing.T) {
+	fixture := newOrderResellerSnapshotFixture(t)
+	supply, minimum := decimal.NewFromInt(85), decimal.NewFromInt(95)
+	fixture.product.ResellerPricing = &productdomain.ResellerPricing{SupplyPrice: &supply, MinimumPrice: &minimum,
+		Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: fixture.profile.ID, Price: decimal.RequireFromString("79.95")}}}
+	if err := fixture.db.Save(&fixture.product).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.Model(&resellerdomain.ProductSetting{}).Where("reseller_id = ?", fixture.profile.ID).Update("fixed_price_amount", 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	input := fixture.createInput(fixture.buyer.ID)
+	input.Items[0].Quantity = 2
+	main := input
+	main.Tenant = resellercontract.MainTenantContext("main.example.test")
+	mainPreview, err := fixture.svc.PreviewOrder(main)
+	if err != nil || mainPreview.OriginalAmount.String() != "200.00" || mainPreview.TotalAmount.String() != "120.00" {
+		t.Fatalf("main promotion changed: %+v, %v", mainPreview, err)
+	}
+	if err := fixture.db.Model(&promotiondomain.Promotion{}).Where("scope_ref_id = ?", fixture.product.ID).Update("is_active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	mainPreview, err = fixture.svc.PreviewOrder(main)
+	if err != nil || mainPreview.TotalAmount.String() != "160.00" {
+		t.Fatalf("main wholesale pricing changed: %+v, %v", mainPreview, err)
+	}
+	preview, err := fixture.svc.PreviewOrder(input)
+	if err != nil || preview.TotalAmount.String() != "200.00" {
+		t.Fatalf("preview %+v, %v", preview, err)
+	}
+	order, err := fixture.svc.CreateOrder(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.TotalAmount.String() != "200.00" || order.ResellerProfitAmount.String() != "40.10" || order.Children[0].ResellerProfitAmount.String() != "40.10" || order.Children[0].Items[0].CostPrice.String() != "50.00" {
+		t.Fatalf("order accounting mismatch: %+v", order)
+	}
+	if err := fixture.db.Model(&fixture.product).Update("reseller_pricing", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := fixture.resellerRepo.GetOrderSnapshotByOrderID(order.ID)
+	if err != nil || snapshot.BaseAmount.String() != "159.90" || snapshot.ProfitAmount.String() != "40.10" {
+		t.Fatalf("snapshot %+v, %v", snapshot, err)
+	}
+	items := snapshot.PricingSnapshotJSON["items"].([]interface{})
+	if items[0].(map[string]interface{})["base_unit_amount"] != "79.95" {
+		t.Fatalf("snapshot items %+v", items)
+	}
+}
+
 func TestPreviewOrderResellerRejectsCouponCode(t *testing.T) {
 	f := newOrderResellerSnapshotFixture(t)
 	input := f.createInput(f.buyer.ID)

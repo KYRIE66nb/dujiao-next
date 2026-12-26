@@ -87,6 +87,34 @@ func setupPostgresIntegrationDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestPostgresResellerPricingRoundTrip(t *testing.T) {
+	db := setupPostgresIntegrationDB(t)
+	category := categorydomain.Category{Slug: "pg-supply", NameJSON: jsonmap.JSON{"en-US": "Supply"}}
+	if err := db.Create(&category).Error; err != nil {
+		t.Fatal(err)
+	}
+	supply, minimum := decimal.RequireFromString("80.25"), decimal.NewFromInt(90)
+	product := productdomain.Product{CategoryID: category.ID, Slug: "pg-supply", TitleJSON: jsonmap.JSON{"en-US": "Supply"}, PriceAmount: money.FromDecimal(decimal.NewFromInt(100)), ResellerPricing: &productdomain.ResellerPricing{SupplyPrice: &supply, MinimumPrice: &minimum}}
+	store := productgormstore.NewProductStore(db)
+	if err := store.Create(&product); err != nil {
+		t.Fatal(err)
+	}
+	sku := productdomain.ProductSKU{ProductID: product.ID, SKUCode: "PG", PriceAmount: product.PriceAmount, IsActive: true,
+		ResellerPricing: &productdomain.ResellerPricing{Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: 7, Price: decimal.RequireFromString("75.90")}}}}
+	if err := db.Create(&sku).Error; err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.GetBySlug(product.Slug, false)
+	if err != nil || saved == nil || len(saved.SKUs) != 1 {
+		t.Fatalf("reload %v: %v", saved, err)
+	}
+	special := productcontract.PricesForReseller(saved, &saved.SKUs[0], 7)
+	other := productcontract.PricesForReseller(saved, &saved.SKUs[0], 8)
+	if special.Supply.StringFixed(2) != "75.90" || !special.Minimum.Equal(minimum) || !other.Supply.Equal(supply) || !other.Retail.Equal(decimal.NewFromInt(100)) {
+		t.Fatalf("invalid reseller scope: %+v, %+v", special, other)
+	}
+}
+
 func TestPostgresLocalizedJSONSearchRepositories(t *testing.T) {
 	db := setupPostgresIntegrationDB(t)
 	ctx := context.Background()

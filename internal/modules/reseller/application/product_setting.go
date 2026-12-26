@@ -2,7 +2,6 @@ package application
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
@@ -78,7 +77,6 @@ type ProductSettingListRow struct {
 }
 
 // ProductSettingPreviewItem 表示某个商品级（SKUID=0）或 SKU 级规则在「拟用配置」下的预览结果。
-// 复用与保存/下单完全一致的 ResolveUnitAmount + ValidateUnitAmount，确保预览价与实际成交价零分歧。
 type ProductSettingPreviewItem struct {
 	SKUID          uint
 	IsListed       bool
@@ -254,28 +252,20 @@ func (s *ProductSettingService) decorateRows(profile *resellerdomain.Profile, ro
 }
 
 func (s *ProductSettingService) saveSettings(profile *resellerdomain.Profile, productID uint, input ProductSettingSaveInput) error {
-	if profile == nil || productID == 0 {
-		return productcontract.ErrNotFound
-	}
-	product, err := s.productRepo.GetAdminByID(strconv.FormatUint(uint64(productID), 10))
+	settings, items, err := s.priceSettings(profile, productID, input)
 	if err != nil {
 		return err
 	}
-	if product == nil {
-		return productcontract.ErrNotFound
-	}
-	normalizedSettings := make([]resellerdomain.ProductSetting, 0, len(input.Settings))
-	for _, item := range input.Settings {
-		normalized, err := normalizeProductSettingInput(profile, product, item)
-		if err != nil {
-			return err
+	for _, item := range items {
+		if !item.Valid {
+			if item.ErrorCode == "markup_exceeded" {
+				return resellercontract.ErrMarkupExceeded
+			}
+			return resellercontract.ErrPriceBelowBase
 		}
-		normalized.ResellerID = profile.ID
-		normalized.ProductID = product.ID
-		normalizedSettings = append(normalizedSettings, normalized)
 	}
 	return s.store.WithinProductSettingTransaction(func(store resellercontract.ProductSettingStore) error {
-		for _, setting := range normalizedSettings {
+		for _, setting := range settings {
 			if _, err := store.UpsertSetting(setting); err != nil {
 				return err
 			}
@@ -284,161 +274,78 @@ func (s *ProductSettingService) saveSettings(profile *resellerdomain.Profile, pr
 	})
 }
 
-func normalizeProductSettingInput(profile *resellerdomain.Profile, product *productdomain.Product, input ProductSettingInput) (resellerdomain.ProductSetting, error) {
-	if product == nil {
-		return resellerdomain.ProductSetting{}, productcontract.ErrNotFound
-	}
-	mode := strings.TrimSpace(input.PricingMode)
-	if mode == "" {
-		mode = resellerdomain.PricingModeInherit
-	}
-	switch mode {
-	case resellerdomain.PricingModeInherit, resellerdomain.PricingModeMarkupPercent, resellerdomain.PricingModeFixedMarkup, resellerdomain.PricingModeFixedPrice:
-	default:
-		return resellerdomain.ProductSetting{}, resellercontract.ErrPricingModeInvalid
-	}
-	setting := resellerdomain.ProductSetting{
-		SKUID:             input.SKUID,
-		IsListed:          input.IsListed,
-		PricingMode:       mode,
-		MarkupPercent:     money.FromDecimal(input.MarkupPercent.Round(2)),
-		FixedMarkupAmount: money.FromDecimal(input.FixedMarkupAmount.Round(2)),
-		FixedPriceAmount:  money.FromDecimal(input.FixedPriceAmount.Round(2)),
-		SortOrder:         input.SortOrder,
-	}
-	if !setting.IsListed {
-		return setting, nil
-	}
-	if input.SKUID > 0 {
-		sku := findProductSKU(product.SKUs, input.SKUID)
-		if sku == nil || !sku.IsActive {
-			return resellerdomain.ProductSetting{}, productcontract.ErrProductSKUInvalid
-		}
-		price, _, err := ResolveUnitAmount(profile, nil, &setting, sku.PriceAmount.Decimal.Round(2))
-		if err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-		if err := ValidateUnitAmount(profile, sku, sku.PriceAmount.Decimal.Round(2), price); err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-		return setting, nil
-	}
-	if len(product.SKUs) == 0 {
-		basePrice := product.PriceAmount.Decimal.Round(2)
-		price, _, err := ResolveUnitAmount(profile, &setting, nil, basePrice)
-		if err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-		if err := ValidateUnitAmount(profile, nil, basePrice, price); err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-		costPrice := product.CostPriceAmount.Decimal.Round(2)
-		if costPrice.GreaterThan(decimal.Zero) && price.LessThan(costPrice) {
-			return resellerdomain.ProductSetting{}, resellercontract.ErrPriceBelowBase
-		}
-		return setting, nil
-	}
-	for i := range product.SKUs {
-		sku := &product.SKUs[i]
-		if !sku.IsActive {
-			continue
-		}
-		price, _, err := ResolveUnitAmount(profile, &setting, nil, sku.PriceAmount.Decimal.Round(2))
-		if err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-		if err := ValidateUnitAmount(profile, sku, sku.PriceAmount.Decimal.Round(2), price); err != nil {
-			return resellerdomain.ProductSetting{}, err
-		}
-	}
-	return setting, nil
+func (s *ProductSettingService) previewSettings(profile *resellerdomain.Profile, productID uint, input ProductSettingSaveInput) ([]ProductSettingPreviewItem, error) {
+	_, items, err := s.priceSettings(profile, productID, input)
+	return items, err
 }
 
-func (s *ProductSettingService) previewSettings(profile *resellerdomain.Profile, productID uint, input ProductSettingSaveInput) ([]ProductSettingPreviewItem, error) {
-	if profile == nil || productID == 0 {
-		return nil, productcontract.ErrNotFound
-	}
+func (s *ProductSettingService) priceSettings(profile *resellerdomain.Profile, productID uint, input ProductSettingSaveInput) ([]resellerdomain.ProductSetting, []ProductSettingPreviewItem, error) {
 	row, err := s.store.GetProductWithSettings(profile.ID, productID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if row == nil {
-		return nil, productcontract.ErrNotFound
+		return nil, nil, productcontract.ErrNotFound
 	}
-	product := row.Product
-
-	var productSetting *resellerdomain.ProductSetting
-	skuSettings := map[uint]*resellerdomain.ProductSetting{}
+	byProduct, bySKU := resellercontract.BuildSettingIndexes(row.Settings)
+	productSetting := byProduct[productID]
+	changes := make([]resellerdomain.ProductSetting, 0, len(input.Settings))
 	for _, item := range input.Settings {
-		setting, err := buildPreviewSetting(item)
+		setting, err := buildSetting(item)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		setting.ResellerID = profile.ID
-		setting.ProductID = product.ID
+		setting.ProductID = productID
 		if item.SKUID == 0 {
-			ps := setting
-			productSetting = &ps
+			productSetting = &setting
 		} else {
-			ss := setting
-			skuSettings[item.SKUID] = &ss
-		}
-	}
-
-	items := make([]ProductSettingPreviewItem, 0, len(product.SKUs)+1)
-
-	productBase := product.PriceAmount.Decimal.Round(2)
-	productItem := ProductSettingPreviewItem{
-		SKUID:     0,
-		IsListed:  productSetting == nil || productSetting.IsListed,
-		BasePrice: productBase,
-		Valid:     true,
-	}
-	if productSetting != nil && productSetting.IsListed {
-		price, _, _ := ResolveUnitAmount(profile, productSetting, nil, productBase)
-		productItem.EffectivePrice = price.Round(2)
-		if len(product.SKUs) == 0 {
-			perr := ValidateUnitAmount(profile, nil, productBase, price)
-			if perr == nil {
-				cost := product.CostPriceAmount.Decimal.Round(2)
-				if cost.GreaterThan(decimal.Zero) && price.LessThan(cost) {
-					perr = resellercontract.ErrPriceBelowBase
-				}
+			if findProductSKU(row.Product.SKUs, item.SKUID) == nil {
+				return nil, nil, productcontract.ErrProductSKUInvalid
 			}
-			productItem.Valid = perr == nil
-			productItem.ErrorCode = previewErrorCode(perr)
-		} else {
-			productItem.Valid, productItem.ErrorCode = previewValidateProductRuleAcrossSKUs(profile, product, productSetting)
+			bySKU[resellercontract.SettingKey{ProductID: productID, SKUID: item.SKUID}] = &setting
 		}
+		changes = append(changes, setting)
 	}
-	items = append(items, productItem)
-
-	for i := range product.SKUs {
-		sku := &product.SKUs[i]
+	items := make([]ProductSettingPreviewItem, 0, len(row.Product.SKUs)+1)
+	preview := func(sku *productdomain.ProductSKU, setting *resellerdomain.ProductSetting) ProductSettingPreviewItem {
+		terms := productcontract.PricesForReseller(&row.Product, sku, profile.ID)
+		listed := (productSetting == nil || productSetting.IsListed) && (setting == nil || setting.IsListed)
+		item := ProductSettingPreviewItem{BasePrice: terms.Supply, IsListed: listed, Valid: true}
+		if sku != nil {
+			item.SKUID = sku.ID
+		}
+		if listed {
+			price, _, err := resellercontract.Quote(profile, productSetting, setting, terms)
+			item.EffectivePrice = price
+			item.Valid = err == nil
+			item.ErrorCode = previewErrorCode(err)
+		}
+		return item
+	}
+	item := preview(nil, nil)
+	if len(row.Product.SKUs) > 0 {
+		item.Valid = true
+		item.ErrorCode = ""
+	}
+	items = append(items, item)
+	for index := range row.Product.SKUs {
+		sku := &row.Product.SKUs[index]
 		if !sku.IsActive {
 			continue
 		}
-		skuSetting := skuSettings[sku.ID]
-		base := sku.PriceAmount.Decimal.Round(2)
-		item := ProductSettingPreviewItem{SKUID: sku.ID, IsListed: true, BasePrice: base, Valid: true}
-		if (productSetting != nil && !productSetting.IsListed) || (skuSetting != nil && !skuSetting.IsListed) {
-			item.IsListed = false
-			items = append(items, item)
-			continue
+		setting := bySKU[resellercontract.SettingKey{ProductID: productID, SKUID: sku.ID}]
+		current := preview(sku, setting)
+		if !current.Valid && (setting == nil || setting.PricingMode == resellerdomain.PricingModeInherit) {
+			items[0].Valid = false
+			items[0].ErrorCode = current.ErrorCode
 		}
-		price, _, perr := ResolveUnitAmount(profile, productSetting, skuSetting, base)
-		if perr == nil {
-			perr = ValidateUnitAmount(profile, sku, base, price)
-		}
-		item.EffectivePrice = price.Round(2)
-		item.Valid = perr == nil
-		item.ErrorCode = previewErrorCode(perr)
-		items = append(items, item)
+		items = append(items, current)
 	}
-	return items, nil
+	return changes, items, nil
 }
 
-func buildPreviewSetting(input ProductSettingInput) (resellerdomain.ProductSetting, error) {
+func buildSetting(input ProductSettingInput) (resellerdomain.ProductSetting, error) {
 	mode := strings.TrimSpace(input.PricingMode)
 	if mode == "" {
 		mode = resellerdomain.PricingModeInherit
@@ -459,24 +366,6 @@ func buildPreviewSetting(input ProductSettingInput) (resellerdomain.ProductSetti
 	}, nil
 }
 
-func previewValidateProductRuleAcrossSKUs(profile *resellerdomain.Profile, product productdomain.Product, productSetting *resellerdomain.ProductSetting) (bool, string) {
-	for i := range product.SKUs {
-		sku := &product.SKUs[i]
-		if !sku.IsActive {
-			continue
-		}
-		base := sku.PriceAmount.Decimal.Round(2)
-		price, _, err := ResolveUnitAmount(profile, productSetting, nil, base)
-		if err == nil {
-			err = ValidateUnitAmount(profile, sku, base, price)
-		}
-		if err != nil {
-			return false, previewErrorCode(err)
-		}
-	}
-	return true, ""
-}
-
 func previewErrorCode(err error) string {
 	switch {
 	case err == nil:
@@ -491,56 +380,27 @@ func previewErrorCode(err error) string {
 func computeProductEffectivePrices(profile *resellerdomain.Profile, product productdomain.Product, settings []resellerdomain.ProductSetting) (map[uint]decimal.Decimal, map[uint]string, error) {
 	effective := map[uint]decimal.Decimal{}
 	rules := map[uint]string{}
-	byProduct, bySKU := indexProductSettings(settings)
+	byProduct, bySKU := resellercontract.BuildSettingIndexes(settings)
 	productSetting := byProduct[product.ID]
-	if productSetting != nil && productSetting.IsListed {
-		price, rule, err := ResolveUnitAmount(profile, productSetting, nil, product.PriceAmount.Decimal.Round(2))
-		if err != nil {
-			return effective, rules, err
-		}
-		effective[0] = price.Round(2)
-		rules[0] = rule.Source
+	if productSetting != nil && !productSetting.IsListed {
+		return effective, rules, nil
 	}
-	for i := range product.SKUs {
-		sku := &product.SKUs[i]
-		if !sku.IsActive {
-			continue
+	apply := func(id uint, sku *productdomain.ProductSKU, setting *resellerdomain.ProductSetting) {
+		price, rule, err := resellercontract.Quote(profile, productSetting, setting, productcontract.PricesForReseller(&product, sku, profile.ID))
+		if err == nil {
+			effective[id] = price
+			rules[id] = rule.Source
 		}
-		skuSetting := bySKU[productSettingKey{productID: product.ID, skuID: sku.ID}]
-		if productSetting != nil && !productSetting.IsListed {
-			continue
+	}
+	apply(0, nil, nil)
+	for index := range product.SKUs {
+		sku := &product.SKUs[index]
+		setting := bySKU[resellercontract.SettingKey{ProductID: product.ID, SKUID: sku.ID}]
+		if sku.IsActive && (setting == nil || setting.IsListed) {
+			apply(sku.ID, sku, setting)
 		}
-		if skuSetting != nil && !skuSetting.IsListed {
-			continue
-		}
-		price, rule, err := ResolveUnitAmount(profile, productSetting, skuSetting, sku.PriceAmount.Decimal.Round(2))
-		if err != nil {
-			return effective, rules, err
-		}
-		effective[sku.ID] = price.Round(2)
-		rules[sku.ID] = rule.Source
 	}
 	return effective, rules, nil
-}
-
-type productSettingKey struct {
-	productID uint
-	skuID     uint
-}
-
-func indexProductSettings(settings []resellerdomain.ProductSetting) (map[uint]*resellerdomain.ProductSetting, map[productSettingKey]*resellerdomain.ProductSetting) {
-	byProduct := make(map[uint]*resellerdomain.ProductSetting)
-	bySKU := make(map[productSettingKey]*resellerdomain.ProductSetting)
-	for i := range settings {
-		setting := settings[i]
-		row := setting
-		if setting.SKUID == 0 {
-			byProduct[setting.ProductID] = &row
-			continue
-		}
-		bySKU[productSettingKey{productID: setting.ProductID, skuID: setting.SKUID}] = &row
-	}
-	return byProduct, bySKU
 }
 
 func findProductSKU(items []productdomain.ProductSKU, skuID uint) *productdomain.ProductSKU {

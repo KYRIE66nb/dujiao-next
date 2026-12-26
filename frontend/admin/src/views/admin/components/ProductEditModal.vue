@@ -15,6 +15,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogScrollContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { notifyError } from '@/utils/notify'
+import ResellerSupplyFields from './ResellerSupplyFields.vue'
+import { supplyForm, supplyPayload, type SupplyForm } from '@/utils/resellerSupply'
 import { confirmAction } from '@/utils/confirm'
 import { getLocalizedText } from '@/utils/format'
 import { hasDraft, useFormDraft } from '@/composables/useFormDraft'
@@ -92,6 +94,7 @@ const isProductCategorySelectable = (categoryID: number | null | undefined) => {
 }
 
 type SKUFormItem = {
+  pricing: SupplyForm
   id: number
   sku_code: string
   spec_values: Record<string, string>
@@ -156,6 +159,7 @@ const resolveEditableSKURows = (product: AdminProduct): SKUFormItem[] => {
 }
 
 const createSKUFormItem = (raw?: Partial<AdminProductSKU>): SKUFormItem => ({
+  pricing: supplyForm(raw?.reseller_pricing),
   id: Number(raw?.id || 0),
   sku_code: String(raw?.sku_code || '').trim(),
   spec_values: {
@@ -178,6 +182,7 @@ const createSKUFormItem = (raw?: Partial<AdminProductSKU>): SKUFormItem => ({
 })
 
 const form = reactive({
+  pricing: supplyForm(),
   id: 0,
   title: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' } as LocalizedText,
   slug: '',
@@ -212,6 +217,9 @@ const productDraft = useFormDraft({
   key: () => (props.modelValue ? productDraftKey(props.productId) : ''),
   snapshot: () => JSON.parse(JSON.stringify(form)) as typeof form,
   apply: (draft) => {
+    for (const sku of draft.skus ?? []) {
+      sku.pricing ??= form.skus.find(current => current.id === sku.id)?.pricing ?? supplyForm()
+    }
     Object.assign(form, draft)
   },
   hasContent: (draft) =>
@@ -510,6 +518,9 @@ const resolveAffiliateRateForSubmit = (): number | null => {
   return rate
 }
 
+const pricingPayload = (pricing: SupplyForm, cost: number) =>
+  supplyPayload(pricing, cost, t('admin.supply.invalid'), t('admin.supply.duplicate'))
+
 const normalizeSKUsForSubmit = () => {
   if (!form.skus.length) {
     return [] as Array<Record<string, unknown>>
@@ -547,6 +558,7 @@ const normalizeSKUsForSubmit = () => {
       spec_values: specValues,
       price_amount: priceAmount,
       cost_price_amount: Number(item.cost_price_amount) || 0,
+      reseller_pricing: pricingPayload(item.pricing, Number(item.cost_price_amount) || 0),
       manual_stock_total: stockUnchanged ? undefined : manualStockTotal,
       affiliate_rate_percent: skuAffiliateRate === '' ? null : skuAffiliateRate,
       is_active: isActive,
@@ -569,6 +581,7 @@ const resetForm = () => {
   originalManualStockTotal.value = null
   Object.assign(form, {
     id: 0,
+    pricing: supplyForm(),
     title: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' },
     slug: '',
     seo_meta: { keywords: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' }, description: { 'zh-CN': '', 'zh-TW': '', 'en-US': '' } },
@@ -619,6 +632,7 @@ const populateForm = (product: AdminProduct) => {
 
   Object.assign(form, {
     id: product.id,
+    pricing: supplyForm(product.reseller_pricing),
     title: product.title || { 'zh-CN': '', 'zh-TW': '', 'en-US': '' },
     slug: product.slug,
     seo_meta: normalizeSeoMeta(product.seo_meta),
@@ -704,6 +718,7 @@ const handleSubmit = async () => {
       instructions: form.instructions,
       price_amount: effectivePrice,
       cost_price_amount: effectiveCostPrice,
+      reseller_pricing: pricingPayload(form.pricing, normalizedSKUs.length ? 0 : effectiveCostPrice),
       images: form.images,
       tags: form.tags,
       purchase_type: form.purchase_type,
@@ -1103,6 +1118,7 @@ watch(
                   </div>
                 </div>
               </div>
+              <ResellerSupplyFields :pricing="sku.pricing" :currency="siteCurrency" sku />
             </div>
           </div>
 
@@ -1138,6 +1154,8 @@ watch(
             </p>
             <p v-else-if="editingIsMapped" class="mt-1 text-xs text-muted-foreground">{{ t('admin.products.form.costPriceAutoFromUpstream') }}</p>
           </div>
+
+          <ResellerSupplyFields class="col-span-1 md:col-span-2" :pricing="form.pricing" :currency="siteCurrency" />
 
           <div class="col-span-1">
             <label class="block text-xs font-medium text-muted-foreground mb-1.5">{{ t('admin.products.form.sortOrder') }}</label>

@@ -60,6 +60,7 @@ type OrderReader interface {
 
 // Dependencies 是 Product 三组应用用例的装配依赖。
 type Dependencies struct {
+	Resellers         productwrite.ResellerDirectory
 	Products          ProductStore
 	SKUs              SKUStore
 	CardSecrets       CardSecretStore
@@ -211,6 +212,7 @@ func New(dependencies Dependencies) Services {
 		Transactions: newProductAdminUnitOfWork(dependencies.Products, dependencies.SKUs, dependencies.CardSecrets, dependencies.CardSecretBatches, dependencies.MemberLevelPrices, dependencies.UserPrices, dependencies.Carts, dependencies.ProductMappings),
 	})
 	write := productwrite.NewWriteService(productwrite.Options{
+		Resellers:       dependencies.Resellers,
 		Products:        dependencies.Products,
 		SKUs:            dependencies.SKUs,
 		Categories:      dependencies.Categories,

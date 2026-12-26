@@ -52,6 +52,12 @@ func (s *WriteService) Update(id string, input CreateProductInput) (*productdoma
 	}
 	product.PriceAmount = money.FromDecimal(priceAmount)
 	product.SortOrder = input.SortOrder
+	if err := s.validateResellers(input); err != nil {
+		return nil, err
+	}
+	if input.ResellerPricing != nil {
+		product.ResellerPricing = supplyRule(input.ResellerPricing)
+	}
 	product.Images = jsonslice.Strings(input.Images)
 	product.Tags = jsonslice.Strings(input.Tags)
 	paymentChannelIDs, err := s.filterAvailablePaymentChannelIDs(input.PaymentChannelIDs)
@@ -188,6 +194,9 @@ func (s *WriteService) Update(id string, input CreateProductInput) (*productdoma
 			// 上面可能删掉了规格行。保留的阶梯若仍指向已删除的 SKU，会让后续任何
 			// 批发价编辑都因为「引用了不存在的 SKU」而失败，这里顺手清掉悬空阶梯。
 			product.WholesalePrices = productdomain.PruneWholesalePricesForSKUs(product.WholesalePrices, skus)
+		}
+		if err := validateProductSupply(product, skus); err != nil {
+			return err
 		}
 		if err := productRepo.Update(product); err != nil {
 			return err

@@ -120,6 +120,41 @@ func TestResellerProductSettingServiceUserSaveValidatesAndReturnsEffectivePrices
 	}
 }
 
+func TestSupplyPricePreviewAndSaveFollowActiveRule(t *testing.T) {
+	db := openResellerProductSettingServiceTestDB(t)
+	user, profile, product, skus := seedResellerProductSettingServiceData(t, db)
+	svc := newResellerProductSettingServiceForTest(db)
+	supply, minimum := decimal.NewFromInt(85), decimal.NewFromInt(90)
+	skus[0].ResellerPricing = &productdomain.ResellerPricing{SupplyPrice: &supply, MinimumPrice: &minimum, Overrides: []productdomain.ResellerSupplyPrice{{ResellerID: profile.ID, Price: decimal.NewFromInt(80)}}}
+	if err := db.Save(&skus[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	rules := ResellerProductSettingSaveInput{Settings: []ResellerProductSettingInput{
+		{IsListed: true, PricingMode: resellerdomain.PricingModeMarkupPercent, MarkupPercent: decimal.NewFromInt(10)},
+		{SKUID: skus[0].ID, IsListed: true, PricingMode: resellerdomain.PricingModeFixedPrice, FixedPriceAmount: decimal.NewFromInt(90)},
+	}}
+	items, err := svc.PreviewUserProductSettings(user.ID, product.ID, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := findPreviewItem(items, skus[0].ID)
+	if !first.Valid || first.BasePrice.String() != "80" || first.EffectivePrice.String() != "90" {
+		t.Fatalf("bad override preview %+v", first)
+	}
+	detail, err := svc.SaveUserProductSettings(user.ID, product.ID, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.EffectiveBySKUID[skus[0].ID].String() != "90" || detail.EffectiveBySKUID[skus[1].ID].String() != "220" {
+		t.Fatalf("unexpected prices %+v", detail.EffectiveBySKUID)
+	}
+	rules.Settings = rules.Settings[1:]
+	rules.Settings[0].FixedPriceAmount = decimal.RequireFromString("89.99")
+	if _, err := svc.SaveAdminProductSettings(profile.ID, product.ID, rules); err != ErrResellerPriceBelowBase {
+		t.Fatalf("expected minimum retail guard, got %v", err)
+	}
+}
+
 func TestResellerProductSettingServicePersistsFirstHiddenSKUSetting(t *testing.T) {
 	db := openResellerProductSettingServiceTestDB(t)
 	user, profile, product, skus := seedResellerProductSettingServiceData(t, db)
