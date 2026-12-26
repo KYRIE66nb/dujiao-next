@@ -32,13 +32,18 @@ func (s *Service) GetUserDashboard(userID uint) (Dashboard, error) {
 		return dashboard, nil
 	}
 
+	dashboard.Status = profile.Status
+	if profile.Status != constants.AffiliateProfileStatusActive && profile.Status != constants.AffiliateProfileStatusDisabled {
+		dashboard.ApplyReason = profile.ApplyReason
+		dashboard.RejectReason = profile.RejectReason
+		return dashboard, nil
+	}
 	stats, err := s.buildProfileStats(profile.ID)
 	if err != nil {
 		return dashboard, err
 	}
 	dashboard.Opened = true
 	dashboard.AffiliateCode = profile.AffiliateCode
-	dashboard.Status = profile.Status
 	dashboard.PromotionPath = "/?aff=" + profile.AffiliateCode
 	dashboard.ClickCount = stats.ClickCount
 	dashboard.ValidOrderCount = stats.ValidOrderCount
@@ -167,6 +172,9 @@ func (s *Service) ListAdminUsers(filter AdminProfileListFilter) ([]AdminUserItem
 	}
 	result := make([]AdminUserItem, 0, len(rows))
 	for _, row := range rows {
+		if row.Status == constants.AffiliateProfileStatusPendingReview || row.Status == constants.AffiliateProfileStatusRejected {
+			row.AffiliateCode = ""
+		}
 		agg := statsMap[row.ID]
 		stats := Stats{
 			ClickCount:          agg.ClickCount,

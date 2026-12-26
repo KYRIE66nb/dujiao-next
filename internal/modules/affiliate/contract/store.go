@@ -77,6 +77,8 @@ type Store interface {
 
 	GetProfileByID(id uint) (*domain.Profile, error)
 	UpdateProfileStatus(id uint, status string, updatedAt time.Time) error
+	ResubmitProfile(id, version uint, reason string) (bool, error)
+	ReviewProfile(id, version, adminID uint, status, code, reason string) (bool, error)
 	BatchUpdateProfileStatus(ids []uint, status string, updatedAt time.Time) (int64, error)
 	GetProfileByUserID(userID uint) (*domain.Profile, error)
 	GetProfileByCode(code string) (*domain.Profile, error)

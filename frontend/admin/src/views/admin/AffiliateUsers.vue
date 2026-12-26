@@ -3,10 +3,18 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import { AFFILIATE_PROFILE_STATUS_ACTIVE, AFFILIATE_PROFILE_STATUS_DISABLED } from '@/constants/affiliate'
+import {
+  AFFILIATE_PROFILE_STATUS_ACTIVE,
+  AFFILIATE_PROFILE_STATUS_DISABLED,
+  AFFILIATE_PROFILE_STATUS_PENDING_REVIEW,
+  AFFILIATE_PROFILE_STATUS_REJECTED,
+} from '@/constants/affiliate'
 import IdCell from '@/components/IdCell.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogHeader, DialogScrollContent, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { toggleArrayMember } from '@/lib/utils'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -23,6 +31,9 @@ const { t } = useI18n()
 const loading = ref(true)
 const { refreshing, refreshList } = useListRefresh()
 const operatingProfileID = ref<number | null>(null)
+const review = ref<{ id: number; application_version: number; apply_reason?: string; user_id: number; user?: { email?: string } } | null>(null)
+const rejectReason = ref('')
+const rejecting = ref(false)
 const rows = ref<any[]>([])
 const selectedIds = ref<number[]>([])
 const pagination = ref({
@@ -76,6 +87,7 @@ const fetchRows = async (page = 1, options: ListFetchOptions = {}) => {
     rows.value = (response.data.data as any[]) || []
     const currentIDs = new Set(
       rows.value
+        .filter(canToggleStatus)
         .map((item) => resolveProfileID(item))
         .filter((id) => id > 0),
     )
@@ -116,12 +128,16 @@ const changePageSize = (size: number) => {
 }
 
 const statusLabel = (status?: string) => {
+  if (status === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW) return t('admin.affiliatesUsers.review.pending')
+  if (status === AFFILIATE_PROFILE_STATUS_REJECTED) return t('admin.affiliatesUsers.review.rejected')
   if (status === AFFILIATE_PROFILE_STATUS_ACTIVE) return t('admin.affiliatesUsers.status.active')
   if (status === AFFILIATE_PROFILE_STATUS_DISABLED) return t('admin.affiliatesUsers.status.disabled')
   return status || '-'
 }
 
 const statusClass = (status?: string) => {
+  if (status === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW) return 'border-amber-200 bg-amber-50 text-amber-700'
+  if (status === AFFILIATE_PROFILE_STATUS_REJECTED) return 'border-rose-200 bg-rose-50 text-rose-700'
   if (status === AFFILIATE_PROFILE_STATUS_ACTIVE) return 'border-emerald-200 bg-emerald-50 text-emerald-700'
   if (status === AFFILIATE_PROFILE_STATUS_DISABLED) return 'border-zinc-200 bg-zinc-50 text-zinc-700'
   return 'border-border bg-muted/30 text-muted-foreground'
@@ -130,10 +146,12 @@ const statusClass = (status?: string) => {
 const resolveProfileID = (row: Record<string, unknown>) => Number((row?.profile as Record<string, unknown>)?.id || row?.id || 0)
 const resolveUserID = (row: Record<string, unknown>) => Number((row?.profile as Record<string, unknown>)?.user_id || row?.user_id || 0)
 const resolveProfileStatus = (row: Record<string, unknown>) => String((row?.profile as Record<string, unknown>)?.status || row?.status || '').trim()
-const canToggleStatus = (row: Record<string, unknown>) => resolveProfileID(row) > 0
+const canToggleStatus = (row: Record<string, unknown>) => resolveProfileID(row) > 0 &&
+  [AFFILIATE_PROFILE_STATUS_ACTIVE, AFFILIATE_PROFILE_STATUS_DISABLED].includes(resolveProfileStatus(row))
+const selectable = computed(() => rows.value.filter(canToggleStatus))
 const allSelected = computed(() => {
-  if (rows.value.length === 0) return false
-  return rows.value.every((item) => {
+  if (!selectable.value.length) return false
+  return selectable.value.every((item) => {
     const id = resolveProfileID(item)
     return id > 0 && selectedIds.value.includes(id)
   })
@@ -144,13 +162,44 @@ const toggleSelectAll = () => {
     selectedIds.value = []
     return
   }
-  selectedIds.value = rows.value
+  selectedIds.value = selectable.value
     .map((item) => resolveProfileID(item))
     .filter((id) => id > 0)
 }
 
 const toggleAffiliateUserSelected = (id: number, v: boolean | 'indeterminate') => {
   toggleArrayMember(selectedIds, id, v)
+}
+
+const openReview = (profile: NonNullable<typeof review.value>) => {
+  rejecting.value = false
+  rejectReason.value = ''
+  review.value = profile
+}
+
+const submitReview = async () => {
+  const profile = review.value
+  const reject = rejecting.value
+  if (!profile || operatingProfileID.value || (reject && !rejectReason.value.trim())) return
+  operatingProfileID.value = profile.id
+  try {
+    await adminAPI.updateAffiliateUserStatus(profile.id, {
+      application_version: profile.application_version,
+      status: reject ? AFFILIATE_PROFILE_STATUS_REJECTED : AFFILIATE_PROFILE_STATUS_ACTIVE,
+      reason: reject ? rejectReason.value.trim() : undefined,
+    })
+    notifySuccess(t(reject ? 'admin.affiliatesUsers.review.declined' : 'admin.affiliatesUsers.review.approved'))
+    review.value = null
+    const lastOnFilteredPage = filters.status === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW && rows.value.length === 1
+    await fetchRows(lastOnFilteredPage ? Math.max(1, pagination.value.page - 1) : pagination.value.page, { preserveRows: true })
+  } catch {
+    await reloadCurrentPage()
+    if (!rows.value.some(item => item.profile?.id === profile.id && item.profile.status === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW && item.profile.application_version === profile.application_version)) {
+      review.value = null
+    }
+  } finally {
+    operatingProfileID.value = null
+  }
 }
 
 const toggleProfileStatus = async (row: Record<string, unknown>) => {
@@ -197,15 +246,12 @@ const batchUpdateStatus = async (status: string) => {
   if (!confirmed) return
 
   try {
-    await adminAPI.batchUpdateAffiliateUserStatus({
+    const response = await adminAPI.batchUpdateAffiliateUserStatus({
       profile_ids: selectedIds.value,
       status,
     })
-    notifySuccess(
-      isEnable
-        ? t('admin.affiliatesUsers.batch.enableSuccess', { count: selectedIds.value.length })
-        : t('admin.affiliatesUsers.batch.disableSuccess', { count: selectedIds.value.length }),
-    )
+    const count = Number(response.data.data?.updated || 0)
+    notifySuccess(t(isEnable ? 'admin.affiliatesUsers.batch.enableSuccess' : 'admin.affiliatesUsers.batch.disableSuccess', { count }))
     selectedIds.value = []
     await reloadCurrentPage()
   } catch (err: any) {
@@ -244,6 +290,8 @@ onMounted(() => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">{{ t('admin.affiliatesUsers.filters.statusAll') }}</SelectItem>
+              <SelectItem :value="AFFILIATE_PROFILE_STATUS_PENDING_REVIEW">{{ t('admin.affiliatesUsers.review.pending') }}</SelectItem>
+              <SelectItem :value="AFFILIATE_PROFILE_STATUS_REJECTED">{{ t('admin.affiliatesUsers.review.rejected') }}</SelectItem>
               <SelectItem :value="AFFILIATE_PROFILE_STATUS_ACTIVE">{{ t('admin.affiliatesUsers.status.active') }}</SelectItem>
               <SelectItem :value="AFFILIATE_PROFILE_STATUS_DISABLED">{{ t('admin.affiliatesUsers.status.disabled') }}</SelectItem>
             </SelectContent>
@@ -277,10 +325,12 @@ onMounted(() => {
         <TableHeader class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
           <TableRow>
             <TableHead class="px-6 py-3">
-              <Checkbox :model-value="allSelected" @update:model-value="toggleSelectAll" />
+              <Checkbox :model-value="allSelected" :disabled="!selectable.length" @update:model-value="toggleSelectAll" />
             </TableHead>
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.id') }}</TableHead>
             <TableHead class="min-w-[160px] px-6 py-3">{{ t('admin.affiliatesUsers.table.user') }}</TableHead>
+            <TableHead class="min-w-[112px] px-4 py-3">{{ t('admin.affiliatesUsers.table.status') }}</TableHead>
+            <TableHead class="px-4 py-3">{{ t('admin.affiliatesUsers.table.action') }}</TableHead>
             <TableHead class="min-w-[140px] px-6 py-3">{{ t('admin.affiliatesUsers.table.code') }}</TableHead>
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.clicks') }}</TableHead>
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.validOrders') }}</TableHead>
@@ -288,9 +338,7 @@ onMounted(() => {
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.pending') }}</TableHead>
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.available') }}</TableHead>
             <TableHead class="px-6 py-3">{{ t('admin.affiliatesUsers.table.withdrawn') }}</TableHead>
-            <TableHead class="min-w-[90px] px-6 py-3">{{ t('admin.affiliatesUsers.table.status') }}</TableHead>
             <TableHead class="min-w-[140px] px-6 py-3">{{ t('admin.affiliatesUsers.table.createdAt') }}</TableHead>
-            <TableHead class="min-w-[140px] px-6 py-3 text-right">{{ t('admin.affiliatesUsers.table.action') }}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody class="divide-y divide-border">
@@ -306,7 +354,7 @@ onMounted(() => {
             <TableCell class="px-6 py-4">
               <Checkbox
                 :model-value="selectedIds.includes(resolveProfileID(item))"
-                :disabled="resolveProfileID(item) <= 0"
+                :disabled="!canToggleStatus(item)"
                 @update:model-value="(v) => toggleAffiliateUserSelected(resolveProfileID(item), v)"
               />
             </TableCell>
@@ -329,40 +377,71 @@ onMounted(() => {
               <div v-if="item?.profile?.user?.display_name" class="mt-0.5 break-words text-foreground">{{ item.profile.user.display_name }}</div>
               <div v-if="item?.profile?.user?.email" class="mt-0.5 break-all">{{ item.profile.user.email }}</div>
             </TableCell>
-            <TableCell class="min-w-[140px] px-6 py-4">
-              <span class="break-all rounded-md border border-border bg-muted/30 px-2 py-1 font-mono text-xs text-foreground">
-                {{ item?.profile?.code || item?.profile?.affiliate_code || '-' }}
+            <TableCell class="px-4 py-4">
+              <span class="inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs" :class="statusClass(resolveProfileStatus(item))">
+                {{ statusLabel(resolveProfileStatus(item)) }}
               </span>
             </TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatNumber(item?.stats, 'ClickCount', 'click_count') }}</TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatNumber(item?.stats, 'ValidOrderCount', 'valid_order_count') }}</TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ conversionRateText(item?.stats) }}</TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'PendingCommission', 'pending_commission') }}</TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'AvailableCommission', 'available_commission') }}</TableCell>
-            <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'WithdrawnCommission', 'withdrawn_commission') }}</TableCell>
-            <TableCell class="min-w-[90px] px-6 py-4 text-xs">
-              <span class="inline-flex rounded-full border px-2.5 py-1 text-xs" :class="statusClass(item?.profile?.status || item?.status)">
-                {{ statusLabel(item?.profile?.status || item?.status) }}
-              </span>
-            </TableCell>
-            <TableCell class="min-w-[140px] px-6 py-4 text-xs text-muted-foreground">{{ formatDate(item?.profile?.created_at || item?.created_at) }}</TableCell>
-            <TableCell class="min-w-[140px] px-6 py-4 text-right">
-              <Button
-                size="sm"
-                variant="outline"
-                :disabled="!canToggleStatus(item) || operatingProfileID === resolveProfileID(item)"
-                @click="toggleProfileStatus(item)"
-              >
-                {{
-                  resolveProfileStatus(item) === AFFILIATE_PROFILE_STATUS_ACTIVE
-                    ? t('admin.affiliatesUsers.actions.disable')
-                    : t('admin.affiliatesUsers.actions.enable')
-                }}
+            <TableCell class="px-4 py-4">
+              <Button v-if="resolveProfileStatus(item) === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW"
+                size="sm" :disabled="!!operatingProfileID" @click="openReview(item.profile)">
+                {{ t('admin.affiliatesUsers.review.open') }}
               </Button>
+              <Button v-else-if="canToggleStatus(item)" size="sm" variant="outline"
+                :disabled="!!operatingProfileID" @click="toggleProfileStatus(item)">
+                {{ resolveProfileStatus(item) === AFFILIATE_PROFILE_STATUS_ACTIVE ? t('admin.affiliatesUsers.actions.disable') : t('admin.affiliatesUsers.actions.enable') }}
+              </Button>
+              <span v-else class="text-muted-foreground">—</span>
+            </TableCell>
+            <TableCell v-if="!canToggleStatus(item)" colspan="7" class="px-6 py-4">
+              <div class="max-w-lg whitespace-pre-wrap break-words text-sm">{{ t('admin.affiliatesUsers.review.plan') }}：{{ item.profile?.apply_reason || '—' }}</div>
+              <div v-if="item.profile?.reject_reason" class="mt-1 max-w-lg whitespace-pre-wrap break-words text-xs text-muted-foreground">{{ t('admin.affiliatesUsers.review.reason') }}：{{ item.profile.reject_reason }}</div>
+            </TableCell>
+            <template v-else>
+              <TableCell class="min-w-[140px] px-6 py-4">
+                <span class="break-all rounded-md border border-border bg-muted/30 px-2 py-1 font-mono text-xs text-foreground">
+                  {{ item?.profile?.code || item?.profile?.affiliate_code || '-' }}
+                </span>
+              </TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatNumber(item?.stats, 'ClickCount', 'click_count') }}</TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatNumber(item?.stats, 'ValidOrderCount', 'valid_order_count') }}</TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ conversionRateText(item?.stats) }}</TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'PendingCommission', 'pending_commission') }}</TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'AvailableCommission', 'available_commission') }}</TableCell>
+              <TableCell class="px-6 py-4 font-mono text-xs text-foreground">{{ pickStatAmount(item?.stats, 'WithdrawnCommission', 'withdrawn_commission') }}</TableCell>
+            </template>
+            <TableCell class="min-w-[140px] px-6 py-4 text-xs text-muted-foreground">
+              {{ formatDate(resolveProfileStatus(item) === AFFILIATE_PROFILE_STATUS_PENDING_REVIEW ? item.profile.updated_at : item.profile?.reviewed_at || item.profile?.created_at || item.created_at) }}
             </TableCell>
           </TableRow>
         </TableBody>
       </Table>
+
+      <Dialog :open="!!review" @update:open="value => { if (!value && !operatingProfileID) review = null }">
+        <DialogScrollContent v-if="review" class="w-[calc(100vw-1rem)] max-w-md">
+          <DialogHeader>
+            <DialogTitle>{{ t('admin.affiliatesUsers.review.title', { id: review.user_id }) }}</DialogTitle>
+          </DialogHeader>
+          <div class="space-y-2">
+            <p class="break-all text-sm text-muted-foreground">{{ review.user?.email }}</p>
+            <p class="text-sm font-medium">{{ t('admin.affiliatesUsers.review.plan') }}</p>
+            <p class="whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-sm">{{ review.apply_reason || '—' }}</p>
+          </div>
+          <div v-if="rejecting" class="space-y-2">
+            <Label for="affiliate-rejection">{{ t('admin.affiliatesUsers.review.reason') }}</Label>
+            <Textarea id="affiliate-rejection" v-model="rejectReason" maxlength="500" rows="3" :placeholder="t('admin.affiliatesUsers.review.reasonHint')" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <Button variant="outline" :disabled="!!operatingProfileID" @click="review = null">{{ t('admin.common.cancel') }}</Button>
+            <Button v-if="!rejecting" variant="outline" class="text-destructive" :disabled="!!operatingProfileID" @click="rejecting = true">
+              {{ t('admin.affiliatesUsers.review.reject') }}
+            </Button>
+            <Button :variant="rejecting ? 'destructive' : 'default'" :disabled="!!operatingProfileID || (rejecting && !rejectReason.trim())" @click="submitReview">
+              {{ t(rejecting ? 'admin.affiliatesUsers.review.confirmReject' : 'admin.affiliatesUsers.review.approve') }}
+            </Button>
+          </div>
+        </DialogScrollContent>
+      </Dialog>
 
       <ListPagination
         :page="pagination.page"

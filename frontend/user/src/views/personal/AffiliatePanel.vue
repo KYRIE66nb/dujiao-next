@@ -58,11 +58,38 @@
         </div>
       </template>
 
-      <div v-else class="rounded-xl border border-dashed p-5">
-        <p class="text-sm text-muted-foreground">{{ t('personalCenter.affiliate.notOpened') }}</p>
-        <Button type="button" :disabled="opening" class="mt-4 font-bold" @click="openAffiliate">
-          {{ opening ? t('personalCenter.affiliate.opening') : t('personalCenter.affiliate.openButton') }}
-        </Button>
+      <div v-else-if="dashboard?.status === 'pending_review'" class="space-y-3 rounded-xl border bg-muted/20 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="font-semibold">{{ t('personalCenter.affiliate.pendingReview') }}</h3>
+          <Button type="button" size="sm" variant="outline" @click="initialize">{{ t('personalCenter.affiliate.refresh') }}</Button>
+        </div>
+        <p class="text-sm text-muted-foreground">{{ t('personalCenter.affiliate.pendingHint') }}</p>
+        <p v-if="dashboard.apply_reason" class="whitespace-pre-wrap break-words border-t pt-3 text-sm">{{ dashboard.apply_reason }}</p>
+      </div>
+      <div v-else-if="!dashboard">
+        <Button type="button" variant="outline" @click="initialize">{{ t('personalCenter.affiliate.refresh') }}</Button>
+      </div>
+      <div v-else class="space-y-4 rounded-xl border p-5">
+        <Alert v-if="dashboard.status === 'rejected'" :class="pageAlertToneClass('warning')">
+          <AlertDescription class="whitespace-pre-wrap break-words">
+            {{ t('personalCenter.affiliate.rejected', { reason: dashboard.reject_reason }) }}
+          </AlertDescription>
+        </Alert>
+        <p v-if="!appStore.config?.affiliate?.enabled" class="text-sm text-muted-foreground">{{ t('personalCenter.affiliate.closed') }}</p>
+        <form v-else class="space-y-4" @submit.prevent="applyAffiliate">
+          <p class="text-sm text-muted-foreground">{{ t('personalCenter.affiliate.notOpened') }}</p>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <Label for="affiliate-plan">{{ t('personalCenter.affiliate.plan') }}</Label>
+              <span class="text-xs tabular-nums text-muted-foreground">{{ applyReason.length }}/500</span>
+            </div>
+            <Textarea id="affiliate-plan" v-model="applyReason" rows="4" maxlength="500" required
+              :placeholder="t('personalCenter.affiliate.planHint')" :disabled="opening" />
+          </div>
+          <Button type="submit" :disabled="opening || !applyReason.trim()" class="font-bold">
+            {{ opening ? t('personalCenter.affiliate.opening') : dashboard.status === 'rejected' ? t('personalCenter.affiliate.reapply') : t('personalCenter.affiliate.openButton') }}
+          </Button>
+        </form>
       </div>
     </div>
 
@@ -234,6 +261,7 @@ import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import PaginationNav from '../../components/PaginationNav.vue'
@@ -243,6 +271,7 @@ const appStore = useAppStore()
 
 const loading = ref(true)
 const opening = ref(false)
+const applyReason = ref('')
 const submittingWithdraw = ref(false)
 const commissionsLoading = ref(false)
 const withdrawsLoading = ref(false)
@@ -302,6 +331,7 @@ const loadDashboard = async () => {
   try {
     const response = await affiliateAPI.dashboard()
     dashboard.value = response.data.data || null
+    if (dashboard.value?.status === 'rejected') applyReason.value = dashboard.value.apply_reason || ''
   } catch (err: any) {
     panelAlert.value = {
       level: 'error',
@@ -361,17 +391,16 @@ const initialize = async () => {
   loading.value = false
 }
 
-const openAffiliate = async () => {
+const applyAffiliate = async () => {
+  if (opening.value || !applyReason.value.trim()) return
   opening.value = true
   panelAlert.value = null
   try {
-    await affiliateAPI.open()
+    await affiliateAPI.apply(applyReason.value.trim())
+    applyReason.value = ''
+    dashboard.value = null
     await loadDashboard()
     await reloadOpenedData()
-    panelAlert.value = {
-      level: 'success',
-      message: t('personalCenter.affiliate.openSuccess'),
-    }
   } catch (err: any) {
     panelAlert.value = {
       level: 'error',

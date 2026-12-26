@@ -60,6 +60,7 @@ func NewChannelHandler(affiliateSvc Service, users ChannelUserProvisioner, setti
 }
 
 type channelIdentityRequest struct {
+	Reason         string `json:"reason" binding:"max=500"`
 	ChannelUserID  string `json:"channel_user_id"`
 	TelegramUserID string `json:"telegram_user_id"`
 	Username       string `json:"username"`
@@ -107,9 +108,15 @@ func (h *ChannelHandler) OpenAffiliate(c *gin.Context) {
 		return
 	}
 
-	profile, err := h.affiliate.OpenAffiliate(userID)
+	profile, err := h.affiliate.OpenAffiliate(userID, req.Reason)
 	if err != nil {
 		switch {
+		case errors.Is(err, affiliateapp.ErrApplicationChanged):
+			channelresponse.Error(c, http.StatusBadRequest, response.CodeBadRequest, "affiliate_application_changed", "error.affiliate_application_changed", nil)
+		case errors.Is(err, affiliateapp.ErrApplicationInvalid):
+			channelresponse.Error(c, http.StatusBadRequest, response.CodeBadRequest, "affiliate_application_invalid", "error.affiliate_application_invalid", nil)
+		case errors.Is(err, affiliateapp.ErrNotOpened):
+			channelresponse.Error(c, http.StatusForbidden, response.CodeForbidden, "affiliate_not_opened", "error.forbidden", nil)
 		case errors.Is(err, affiliateapp.ErrDisabled):
 			channelresponse.Error(c, http.StatusBadRequest, response.CodeBadRequest, "affiliate_disabled", "error.forbidden", nil)
 		case errors.Is(err, affiliateapp.ErrNotFound):
@@ -183,6 +190,9 @@ func (h *ChannelHandler) GetAffiliateDashboard(c *gin.Context) {
 
 	channelresponse.Success(c, gin.H{
 		"opened":               dashboard.Opened,
+		"status":               dashboard.Status,
+		"apply_reason":         dashboard.ApplyReason,
+		"reject_reason":        dashboard.RejectReason,
 		"affiliate_code":       dashboard.AffiliateCode,
 		"promotion_path":       dashboard.PromotionPath,
 		"click_count":          dashboard.ClickCount,

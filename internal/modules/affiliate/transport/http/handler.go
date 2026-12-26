@@ -19,7 +19,7 @@ import (
 // Service 是前台推广返利端口。
 type Service interface {
 	TrackClick(input affiliateapp.TrackClickInput) error
-	OpenAffiliate(userID uint) (*affiliatedomain.Profile, error)
+	OpenAffiliate(userID uint, reason string) (*affiliatedomain.Profile, error)
 	GetUserDashboard(userID uint) (affiliateapp.Dashboard, error)
 	GetProductRates(userID, productID uint) (affiliateapp.ProductRates, error)
 	ListUserCommissions(userID uint, page, pageSize int, status string) ([]affiliatedomain.Commission, int64, error)
@@ -74,16 +74,29 @@ func (h *Handler) TrackAffiliateClick(c *gin.Context) {
 	response.Success(c, gin.H{"ok": true})
 }
 
-// OpenAffiliate 开通推广返利
+// OpenAffiliate 提交推广返利申请。
 func (h *Handler) OpenAffiliate(c *gin.Context) {
 	uid, ok := ginutil.GetUserID(c)
 	if !ok {
 		return
 	}
 
-	profile, err := h.svc.OpenAffiliate(uid)
+	var req struct {
+		Reason string `json:"reason" binding:"required,max=500"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Reason) == "" {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.affiliate_application_invalid", nil)
+		return
+	}
+	profile, err := h.svc.OpenAffiliate(uid, req.Reason)
 	if err != nil {
 		switch {
+		case errors.Is(err, affiliateapp.ErrApplicationChanged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.affiliate_application_changed", nil)
+		case errors.Is(err, affiliateapp.ErrApplicationInvalid):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.affiliate_application_invalid", nil)
+		case errors.Is(err, affiliateapp.ErrNotOpened), errors.Is(err, affiliateapp.ErrUserDisabled):
+			ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
 		case errors.Is(err, affiliateapp.ErrDisabled):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.forbidden", nil)
 		case errors.Is(err, affiliateapp.ErrNotFound):

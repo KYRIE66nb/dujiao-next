@@ -151,8 +151,10 @@ const (
 
 // 推广返利状态常量
 const (
-	AffiliateProfileStatusActive   = "active"
-	AffiliateProfileStatusDisabled = "disabled"
+	AffiliateProfileStatusPendingReview = "pending_review"
+	AffiliateProfileStatusRejected      = "rejected"
+	AffiliateProfileStatusActive        = "active"
+	AffiliateProfileStatusDisabled      = "disabled"
 )
 
 // 推广返利佣金状态常量

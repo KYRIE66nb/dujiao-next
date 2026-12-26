@@ -3722,6 +3722,20 @@ const messages = {
       affiliatesUsers: {
         title: '返利用户',
         empty: '暂无返利用户数据',
+        review: {
+          pending: '待审核',
+          rejected: '已拒绝',
+          open: '审核申请',
+          title: '审核推广申请 · 用户 #{id}',
+          plan: '推广计划',
+          reason: '拒绝原因',
+          reasonHint: '说明需要补充的内容，用户将看到这段文字。',
+          reject: '拒绝',
+          confirmReject: '确认拒绝',
+          approve: '通过并开通',
+          approved: '已通过申请，推广资格已开通',
+          declined: '已拒绝申请，用户可修改后重新申请',
+        },
         filters: {
           keyword: '用户名 / 邮箱',
           code: '联盟ID',
@@ -3738,7 +3752,7 @@ const messages = {
           available: '可提现佣金',
           withdrawn: '已提现佣金',
           status: '状态',
-          createdAt: '开通时间',
+          createdAt: '申请 / 审核时间',
           action: '操作',
         },
         status: {
@@ -8551,6 +8565,20 @@ const messages = {
       affiliatesUsers: {
         title: '返利用戶',
         empty: '暫無返利用戶資料',
+        review: {
+          pending: '待審核',
+          rejected: '已拒絕',
+          open: '審核申請',
+          title: '審核推廣申請 · 用戶 #{id}',
+          plan: '推廣計畫',
+          reason: '拒絕原因',
+          reasonHint: '說明需要補充的內容，用戶將看到這段文字。',
+          reject: '拒絕',
+          confirmReject: '確認拒絕',
+          approve: '通過並開通',
+          approved: '已通過申請，推廣資格已開通',
+          declined: '已拒絕申請，用戶可修改後重新申請',
+        },
         filters: {
           keyword: '用戶名 / 郵箱',
           code: '聯盟ID',
@@ -8567,7 +8595,7 @@ const messages = {
           available: '可提現佣金',
           withdrawn: '已提現佣金',
           status: '狀態',
-          createdAt: '開通時間',
+          createdAt: '申請 / 審核時間',
           action: '操作',
         },
         status: {
@@ -13380,6 +13408,20 @@ const messages = {
       affiliatesUsers: {
         title: 'Affiliate Users',
         empty: 'No affiliate users',
+        review: {
+          pending: 'Pending review',
+          rejected: 'Rejected',
+          open: 'Review',
+          title: 'Review affiliate application · User #{id}',
+          plan: 'Promotion plan',
+          reason: 'Reason for rejection',
+          reasonHint: 'Explain what to improve. The applicant will see this message.',
+          reject: 'Reject',
+          confirmReject: 'Confirm rejection',
+          approve: 'Approve and activate',
+          approved: 'Application approved. Affiliate access is active.',
+          declined: 'Application rejected. The user can edit and resubmit.',
+        },
         filters: {
           keyword: 'User / Email',
           code: 'Affiliate ID',
@@ -13396,7 +13438,7 @@ const messages = {
           available: 'Available Commission',
           withdrawn: 'Withdrawn Commission',
           status: 'Status',
-          createdAt: 'Created At',
+          createdAt: 'Applied / reviewed',
           action: 'Actions',
         },
         status: {

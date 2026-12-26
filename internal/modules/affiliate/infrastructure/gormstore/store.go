@@ -44,6 +44,29 @@ func (r *Store) GetProfileByID(id uint) (*affiliatedomain.Profile, error) {
 	return &profile, nil
 }
 
+func (r *Store) ResubmitProfile(id, version uint, reason string) (bool, error) {
+	result := r.db.Model(&affiliatedomain.Profile{}).
+		Where("id = ? AND status = ? AND application_version = ? AND deleted_at IS NULL", id, constants.AffiliateProfileStatusRejected, version).
+		Updates(map[string]any{
+			"status": constants.AffiliateProfileStatusPendingReview, "apply_reason": reason,
+			"application_version": version + 1, "reject_reason": "", "reviewed_by": nil, "reviewed_at": nil,
+		})
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *Store) ReviewProfile(id, version, adminID uint, status, code, reason string) (bool, error) {
+	updates := map[string]any{
+		"status": status, "reject_reason": reason, "reviewed_by": adminID, "reviewed_at": time.Now(),
+	}
+	if status == constants.AffiliateProfileStatusActive {
+		updates["affiliate_code"] = code
+	}
+	result := r.db.Model(&affiliatedomain.Profile{}).
+		Where("id = ? AND status = ? AND application_version = ? AND deleted_at IS NULL", id, constants.AffiliateProfileStatusPendingReview, version).
+		Updates(updates)
+	return result.RowsAffected == 1, result.Error
+}
+
 // UpdateProfileStatus 更新推广档案状态
 func (r *Store) UpdateProfileStatus(id uint, status string, updatedAt time.Time) error {
 	if id == 0 {
@@ -51,6 +74,7 @@ func (r *Store) UpdateProfileStatus(id uint, status string, updatedAt time.Time)
 	}
 	return r.db.Model(&affiliatedomain.Profile{}).
 		Where("id = ? AND deleted_at IS NULL", id).
+		Where("status IN ?", []string{constants.AffiliateProfileStatusActive, constants.AffiliateProfileStatusDisabled}).
 		Updates(map[string]interface{}{
 			"status":     strings.TrimSpace(status),
 			"updated_at": updatedAt,
@@ -64,6 +88,7 @@ func (r *Store) BatchUpdateProfileStatus(ids []uint, status string, updatedAt ti
 	}
 	result := r.db.Model(&affiliatedomain.Profile{}).
 		Where("id IN ? AND deleted_at IS NULL", ids).
+		Where("status IN ?", []string{constants.AffiliateProfileStatusActive, constants.AffiliateProfileStatusDisabled}).
 		Updates(map[string]interface{}{
 			"status":     strings.TrimSpace(status),
 			"updated_at": updatedAt,
@@ -136,7 +161,7 @@ func (r *Store) ListProfiles(filter affiliatecontract.ProfileListFilter) ([]affi
 	query = applyPagination(query, filter.Page, filter.PageSize)
 
 	var rows []affiliatedomain.Profile
-	if err := query.Order("affiliate_profiles.id desc").Find(&rows).Error; err != nil {
+	if err := query.Order("CASE WHEN affiliate_profiles.status = 'pending_review' THEN 0 ELSE 1 END, affiliate_profiles.id DESC").Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	return rows, total, nil

@@ -181,8 +181,8 @@ func TestChannelAffiliateOpenAndDashboard(t *testing.T) {
 	if payload.StatusCode != 0 {
 		t.Fatalf("expected status_code=0, got %d", payload.StatusCode)
 	}
-	if payload.Data["code"] == "" {
-		t.Fatalf("expected affiliate code in open response, got=%v", payload.Data["code"])
+	if payload.Data["code"] != "" || payload.Data["status"] != "pending_review" {
+		t.Fatalf("channel must wait for review: %v", payload.Data)
 	}
 
 	var identity externalidentitydomain.Identity
@@ -200,11 +200,11 @@ func TestChannelAffiliateOpenAndDashboard(t *testing.T) {
 	}
 
 	dashboardPayload := decodeChannelAffiliateResponse(t, dashboardResp)
-	if opened, ok := dashboardPayload.Data["opened"].(bool); !ok || !opened {
-		t.Fatalf("expected opened=true, got=%v", dashboardPayload.Data["opened"])
+	if opened, ok := dashboardPayload.Data["opened"].(bool); !ok || opened || dashboardPayload.Data["status"] != "pending_review" {
+		t.Fatalf("expected pending dashboard, got=%v", dashboardPayload.Data)
 	}
-	if dashboardPayload.Data["affiliate_code"] == "" {
-		t.Fatalf("expected affiliate_code in dashboard response, got=%v", dashboardPayload.Data["affiliate_code"])
+	if dashboardPayload.Data["affiliate_code"] != "" || dashboardPayload.Data["promotion_path"] != "" {
+		t.Fatal("pending dashboard exposed a code or link")
 	}
 	if dashboardPayload.Data["click_count"] != float64(0) {
 		t.Fatalf("expected click_count=0, got=%v", dashboardPayload.Data["click_count"])

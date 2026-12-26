@@ -8,6 +8,8 @@ var (
 	ErrNotOpened              = errors.New("affiliate not opened")
 	ErrCodeInvalid            = errors.New("affiliate code invalid")
 	ErrProfileStatusInvalid   = errors.New("affiliate profile status invalid")
+	ErrApplicationInvalid     = errors.New("invalid affiliate application")
+	ErrApplicationChanged     = errors.New("affiliate application already reviewed or changed")
 	ErrWithdrawAmountInvalid  = errors.New("affiliate withdraw amount invalid")
 	ErrWithdrawChannelInvalid = errors.New("affiliate withdraw channel invalid")
 	ErrWithdrawInsufficient   = errors.New("affiliate withdraw insufficient")

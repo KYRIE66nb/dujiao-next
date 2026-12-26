@@ -2,9 +2,11 @@ package application
 
 import (
 	"crypto/rand"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	affiliatedomain "github.com/dujiao-next/internal/modules/affiliate/domain"
 
@@ -27,6 +29,9 @@ func (s *Service) UpdateAffiliateProfileStatus(profileID uint, rawStatus string)
 	}
 	if profile == nil {
 		return nil, ErrNotFound
+	}
+	if profile.Status != constants.AffiliateProfileStatusActive && profile.Status != constants.AffiliateProfileStatusDisabled {
+		return nil, ErrApplicationChanged
 	}
 	if strings.TrimSpace(profile.Status) == nextStatus {
 		return profile, nil
@@ -53,8 +58,12 @@ func (s *Service) BatchUpdateAffiliateProfileStatus(profileIDs []uint, rawStatus
 	return s.repo.BatchUpdateProfileStatus(normalizedIDs, nextStatus, time.Now())
 }
 
-// OpenAffiliate 为用户开通推广返利
-func (s *Service) OpenAffiliate(userID uint) (*affiliatedomain.Profile, error) {
+// OpenAffiliate 兼容原开通入口，提交后需管理员审核。旧渠道客户端允许不附说明。
+func (s *Service) OpenAffiliate(userID uint, reason string) (*affiliatedomain.Profile, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > 500 {
+		return nil, ErrApplicationInvalid
+	}
 	if userID == 0 {
 		return nil, ErrUserDisabled
 	}
@@ -84,37 +93,87 @@ func (s *Service) OpenAffiliate(userID uint) (*affiliatedomain.Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	if existing != nil {
-		return existing, nil
-	}
-
-	const maxRetry = 8
-	for i := 0; i < maxRetry; i++ {
-		code, genErr := generateAffiliateCode()
-		if genErr != nil {
-			return nil, genErr
-		}
+	if existing == nil {
+		// 旧表要求推广码非空且唯一；申请期间只占位，真正的推广码在审核通过时生成。
 		profile := &affiliatedomain.Profile{
-			UserID:        userID,
-			AffiliateCode: code,
-			Status:        constants.AffiliateProfileStatusActive,
+			UserID: userID, AffiliateCode: fmt.Sprintf("pending:%d", userID),
+			Status: constants.AffiliateProfileStatusPendingReview, ApplyReason: reason, ApplicationVersion: 1,
 		}
-		if err := s.repo.CreateProfile(profile); err != nil {
-			if isUniqueViolation(err) {
-				continue
-			}
+		if err := s.repo.CreateProfile(profile); err != nil && !isUniqueViolation(err) {
 			return nil, err
 		}
-		created, err := s.repo.GetProfileByID(profile.ID)
+	} else if existing.Status == constants.AffiliateProfileStatusRejected {
+		updated, err := s.repo.ResubmitProfile(existing.ID, existing.ApplicationVersion, reason)
 		if err != nil {
 			return nil, err
 		}
-		if created != nil {
-			return created, nil
+		if !updated {
+			return nil, ErrApplicationChanged
 		}
-		return profile, nil
+	} else if existing.Status == constants.AffiliateProfileStatusDisabled {
+		return nil, ErrNotOpened
 	}
-	return nil, ErrCodeInvalid
+	profile, err := s.repo.GetProfileByUserID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if profile == nil {
+		return nil, ErrNotFound
+	}
+	if profile.Status != constants.AffiliateProfileStatusActive {
+		profile.AffiliateCode = ""
+	}
+	return profile, nil
+}
+
+// ReviewAffiliateApplication 只审核管理员看到的那一版申请。
+func (s *Service) ReviewAffiliateApplication(adminID, profileID, version uint, status, reason string) error {
+	if s.repo == nil || adminID == 0 || profileID == 0 || version == 0 {
+		return ErrApplicationInvalid
+	}
+	reason = strings.TrimSpace(reason)
+	switch status {
+	case constants.AffiliateProfileStatusRejected:
+		if reason == "" || utf8.RuneCountInString(reason) > 500 {
+			return ErrApplicationInvalid
+		}
+	case constants.AffiliateProfileStatusActive:
+		reason = ""
+		profile, err := s.repo.GetProfileByID(profileID)
+		if err != nil {
+			return err
+		}
+		if profile == nil {
+			return ErrNotFound
+		}
+		if profile.User.Status != constants.UserStatusActive {
+			return ErrUserDisabled
+		}
+	default:
+		return ErrProfileStatusInvalid
+	}
+	for range 8 {
+		var code string
+		if status == constants.AffiliateProfileStatusActive {
+			var err error
+			code, err = generateAffiliateCode()
+			if err != nil {
+				return err
+			}
+		}
+		updated, err := s.repo.ReviewProfile(profileID, version, adminID, status, code, reason)
+		if err != nil {
+			if isUniqueViolation(err) {
+				continue
+			}
+			return err
+		}
+		if !updated {
+			return ErrApplicationChanged
+		}
+		return nil
+	}
+	return ErrCodeInvalid
 }
 
 func normalizeAffiliateProfileIDs(ids []uint) []uint {

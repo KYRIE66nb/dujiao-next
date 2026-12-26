@@ -1,3 +1,5 @@
+export const AFFILIATE_PROFILE_STATUS_PENDING_REVIEW = 'pending_review'
+export const AFFILIATE_PROFILE_STATUS_REJECTED = 'rejected'
 export const AFFILIATE_PROFILE_STATUS_ACTIVE = 'active'
 export const AFFILIATE_PROFILE_STATUS_DISABLED = 'disabled'
 

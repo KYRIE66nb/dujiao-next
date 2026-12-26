@@ -494,7 +494,7 @@ export const adminAPI = {
   batchUpdateUserStatus: (data: { user_ids: number[]; status: string }) => api.put('/admin/users/batch-status', data),
   getUserCouponUsages: (id: number, params?: Record<string, unknown>) => api.get(`/admin/users/${id}/coupon-usages`, { params }),
   getAffiliateUsers: (params?: Record<string, unknown>) => api.get('/admin/affiliates/users', { params }),
-  updateAffiliateUserStatus: (id: number, data: { status: string }) =>
+  updateAffiliateUserStatus: (id: number, data: { status: string; application_version?: number; reason?: string }) =>
     api.patch(`/admin/affiliates/users/${id}/status`, data),
   batchUpdateAffiliateUserStatus: (data: { profile_ids: number[]; status: string }) =>
     api.patch('/admin/affiliates/users/batch-status', data),

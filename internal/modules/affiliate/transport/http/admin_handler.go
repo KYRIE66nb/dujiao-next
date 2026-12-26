@@ -20,12 +20,15 @@ type AdminService interface {
 	ListAdminCommissions(filter affiliateapp.AdminCommissionListFilter) ([]affiliatedomain.Commission, int64, error)
 	ListAdminWithdraws(filter affiliateapp.AdminWithdrawListFilter) ([]affiliatedomain.WithdrawRequest, int64, error)
 	UpdateAffiliateProfileStatus(profileID uint, status string) (*affiliatedomain.Profile, error)
+	ReviewAffiliateApplication(adminID, profileID, version uint, status, reason string) error
 	BatchUpdateAffiliateProfileStatus(profileIDs []uint, status string) (int64, error)
 	ReviewWithdraw(adminID, withdrawID uint, action, reason string) (*affiliatedomain.WithdrawRequest, error)
 }
 
 type profileStatusRequest struct {
-	Status string `json:"status" binding:"required"`
+	Status             string `json:"status" binding:"required"`
+	ApplicationVersion *uint  `json:"application_version"`
+	Reason             string `json:"reason" binding:"max=500"`
 }
 
 type batchProfileStatusRequest struct {
@@ -122,9 +125,24 @@ func (h *AdminHandler) UpdateAffiliateUserStatus(c *gin.Context) {
 		return
 	}
 
-	row, err := h.svc.UpdateAffiliateProfileStatus(id, strings.TrimSpace(req.Status))
+	var row *affiliatedomain.Profile
+	if req.ApplicationVersion != nil {
+		adminID, ok := ginutil.GetAdminID(c)
+		if !ok {
+			return
+		}
+		err = h.svc.ReviewAffiliateApplication(adminID, id, *req.ApplicationVersion, strings.TrimSpace(req.Status), req.Reason)
+	} else {
+		row, err = h.svc.UpdateAffiliateProfileStatus(id, strings.TrimSpace(req.Status))
+	}
 	if err != nil {
 		switch {
+		case errors.Is(err, affiliateapp.ErrApplicationInvalid):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.affiliate_application_invalid", nil)
+		case errors.Is(err, affiliateapp.ErrApplicationChanged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.affiliate_application_changed", nil)
+		case errors.Is(err, affiliateapp.ErrUserDisabled):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.user_disabled", nil)
 		case errors.Is(err, affiliateapp.ErrNotFound):
 			ginutil.RespondError(c, response.CodeNotFound, "error.bad_request", nil)
 		case errors.Is(err, affiliateapp.ErrProfileStatusInvalid):
@@ -132,6 +150,10 @@ func (h *AdminHandler) UpdateAffiliateUserStatus(c *gin.Context) {
 		default:
 			ginutil.RespondError(c, response.CodeInternal, "error.save_failed", err)
 		}
+		return
+	}
+	if req.ApplicationVersion != nil {
+		response.Success(c, gin.H{"id": id, "status": strings.TrimSpace(req.Status)})
 		return
 	}
 	response.Success(c, row)

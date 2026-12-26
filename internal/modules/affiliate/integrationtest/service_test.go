@@ -86,6 +86,76 @@ func TestResolveOrderAffiliateSnapshotRejectSelfByVisitorClick(t *testing.T) {
 	}
 }
 
+func TestAffiliateApplicationRequiresCurrentReview(t *testing.T) {
+	svc, db, store := setupAffiliateServiceTest(t)
+	if err := db.AutoMigrate(&affiliatedomain.Commission{}, &affiliatedomain.WithdrawRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	user := createAffiliateTestUser(t, db, "review@example.test")
+	first, err := svc.OpenAffiliate(user.ID, "  Blog  ")
+	if err != nil || first.Status != "pending_review" || first.AffiliateCode != "" || first.ApplyReason != "Blog" {
+		t.Fatalf("first application: %+v %v", first, err)
+	}
+	again, err := svc.OpenAffiliate(user.ID, "changed")
+	if err != nil || again.ID != first.ID || again.ApplyReason != "Blog" {
+		t.Fatalf("duplicate changed pending application: %+v %v", again, err)
+	}
+	if _, err := svc.UpdateAffiliateProfileStatus(first.ID, "active"); !errors.Is(err, affiliateapp.ErrApplicationChanged) {
+		t.Fatalf("activation bypass: %v", err)
+	}
+	if n, err := svc.BatchUpdateAffiliateProfileStatus([]uint{first.ID}, "active"); err != nil || n != 0 {
+		t.Fatalf("batch bypass: %d %v", n, err)
+	}
+	if _, err := svc.ApplyWithdraw(user.ID, affiliateapp.WithdrawApplyInput{Amount: decimal.NewFromInt(100), Channel: "bank", Account: "test"}); !errors.Is(err, affiliateapp.ErrNotOpened) {
+		t.Fatalf("pending withdrawal: %v", err)
+	}
+	if err := svc.ReviewAffiliateApplication(42, first.ID, first.ApplicationVersion, "rejected", " "); !errors.Is(err, affiliateapp.ErrApplicationInvalid) {
+		t.Fatal("missing rejection reason accepted")
+	}
+	if err := svc.ReviewAffiliateApplication(42, first.ID, first.ApplicationVersion, "rejected", "Please add a channel"); err != nil {
+		t.Fatal(err)
+	}
+	dash, err := svc.GetUserDashboard(user.ID)
+	if err != nil || dash.Opened || dash.AffiliateCode != "" || dash.PromotionPath != "" || dash.Status != "rejected" || dash.RejectReason != "Please add a channel" {
+		t.Fatalf("rejection: %+v %v", dash, err)
+	}
+	second, err := svc.OpenAffiliate(user.ID, "Personal blog")
+	if err != nil || second.ID != first.ID || second.RejectReason != "" || second.Status != "pending_review" {
+		t.Fatalf("reapply: %+v %v", second, err)
+	}
+	if err := svc.ReviewAffiliateApplication(42, first.ID, first.ApplicationVersion, "active", ""); !errors.Is(err, affiliateapp.ErrApplicationChanged) {
+		t.Fatal("stale review accepted")
+	}
+	if err := svc.ReviewAffiliateApplication(42, second.ID, second.ApplicationVersion, "active", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ReviewAffiliateApplication(43, second.ID, second.ApplicationVersion, "rejected", "late"); !errors.Is(err, affiliateapp.ErrApplicationChanged) {
+		t.Fatal("duplicate review accepted")
+	}
+	dash, err = svc.GetUserDashboard(user.ID)
+	if err != nil || !dash.Opened || len(dash.AffiliateCode) != 8 || dash.PromotionPath != "/?aff="+dash.AffiliateCode {
+		t.Fatalf("approved: %+v %v", dash, err)
+	}
+	id, _, err := svc.ResolveOrderAffiliateSnapshot(0, dash.AffiliateCode, "")
+	if err != nil || id == nil || *id != first.ID {
+		t.Fatal("approved code not attributed")
+	}
+	profile, err := store.GetProfileByID(first.ID)
+	if err != nil || profile.ReviewedBy == nil || *profile.ReviewedBy != 42 || profile.ReviewedAt == nil {
+		t.Fatal("reviewer not recorded")
+	}
+	if _, err := svc.UpdateAffiliateProfileStatus(first.ID, "disabled"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenAffiliate(user.ID, "again"); !errors.Is(err, affiliateapp.ErrNotOpened) {
+		t.Fatal("disabled user reapplied")
+	}
+	restored, err := svc.UpdateAffiliateProfileStatus(first.ID, "active")
+	if err != nil || restored.AffiliateCode != dash.AffiliateCode {
+		t.Fatal("re-enabling changed the code")
+	}
+}
+
 func TestUpdateAffiliateProfileStatus(t *testing.T) {
 	svc, db, _ := setupAffiliateServiceTest(t)
 
