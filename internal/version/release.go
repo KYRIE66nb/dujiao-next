@@ -59,6 +59,7 @@ type Release struct {
 
 // CheckResult 检测结果，已包含当前与最新版本以及是否需要更新
 type CheckResult struct {
+	Channel        string     `json:"channel,omitempty"`
 	CurrentVersion string     `json:"current_version"`
 	LatestVersion  string     `json:"latest_version"`
 	HasUpdate      bool       `json:"has_update"`
@@ -75,6 +76,9 @@ var ErrRateLimited = errors.New("github api rate limit exceeded")
 // CheckLatestRelease 通过 GitHub Releases API 获取最新发行版并与当前版本比较。
 // 仓库地址固定为 dujiao-next/dujiao-next，不接受外部传入，避免 SSRF。
 func CheckLatestRelease(ctx context.Context) (*CheckResult, error) {
+	if BuildType == BuildTypeCustom {
+		return CheckCustomRelease(CustomChannelDir, Version)
+	}
 	release, err := FetchLatestRelease(ctx)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ var BuildType = BuildTypeSource
 const (
 	BuildTypeSource  = "source"
 	BuildTypeRelease = "release"
+	BuildTypeCustom  = "custom"
 )
 
 // IsReleaseBuild 判断当前二进制是否为 CI 正式发布产物。

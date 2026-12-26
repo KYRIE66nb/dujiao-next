@@ -119,6 +119,7 @@ async function request(
   }
 
   const url = buildUrl(baseURL, path, opts.params)
+  const quiet = opts.quiet === true && method === 'GET' && path === '/admin/system/update/status'
   const headers: Record<string, string> = { ...opts.headers }
 
   const locale = getLocale()
@@ -148,7 +149,7 @@ async function request(
     })
   } catch (err: any) {
     const message = t(err?.name === 'AbortError' ? 'common.api.timeout' : 'common.api.networkError')
-    notifyError(message)
+    if (!quiet) notifyError(message)
     return Promise.reject(createNotifiedError(message))
   } finally {
     clearTimeout(timer)
@@ -180,6 +181,7 @@ async function request(
   }
 
   // Parse JSON
+  if (quiet && response.status >= 500) throw new Error(getHttpErrorMessage(response.status))
   let data: ApiResponse
   try {
     data = await response.json()

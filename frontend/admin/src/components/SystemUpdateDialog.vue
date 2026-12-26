@@ -24,6 +24,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 const { t } = useI18n()
 
 interface UpdateCheckResult {
+  channel?: string
   current_version: string
   latest_version: string
   has_update: boolean
@@ -113,6 +114,11 @@ const renderedReleaseNotes = computed(() => {
 })
 
 const isUpdating = computed(() => updateState.value?.status === 'running')
+const custom = computed(() => checkResult.value?.channel === 'custom' || capability.value?.build_type === 'custom')
+const updateError = computed(() => {
+  if (!custom.value) return updateState.value?.error
+  return t(updateState.value?.error === 'busy_store' ? 'admin.systemUpdate.busyStore' : 'admin.systemUpdate.customFailed')
+})
 
 // 二进制已替换但进程仍是旧版本 —— 无论本次会话内升级的还是上次遗留的，都需要重启
 const needsRestart = computed(() => updateState.value?.restart_required === true)
@@ -123,12 +129,13 @@ const canOneClickUpgrade = computed(
 
 // 有新版本但环境不允许自动升级时，展示对应的手动升级指引
 const blockedWithUpdate = computed(
-  () => checkResult.value?.has_update === true && capability.value?.can_update === false,
+  () => !custom.value && checkResult.value?.has_update === true && capability.value?.can_update === false,
 )
 
 const stageLabel = computed(() => {
   const stage = updateState.value?.stage
   if (!stage || stage === 'idle') return ''
+  if (custom.value) return t('admin.systemUpdate.customProgress')
   return t(`admin.systemUpdate.stage.${stage}`)
 })
 
@@ -210,20 +217,31 @@ async function loadCapability() {
 
 function startPolling() {
   stopPolling()
+  const deadline = Date.now() + 15 * 60_000
   pollTimer = setInterval(async () => {
+    if (custom.value && Date.now() > deadline) {
+      stopPolling()
+      notifyError(t('admin.systemUpdate.restartTimeout'))
+      return
+    }
     try {
-      const res = await adminAPI.getUpdateStatus()
+      const res = await adminAPI.getUpdateStatus(custom.value)
       const state = res.data?.data as UpdateState | undefined
       if (!state) return
       updateState.value = state
       if (state.status !== 'running') {
         stopPolling()
         if (state.status === 'succeeded') {
+          if (custom.value) {
+            notifySuccess(t('admin.systemUpdate.customSuccess'))
+            window.location.reload()
+            return
+          }
           notifySuccess(t('admin.systemUpdate.downloadSucceeded'))
           // 升级完成后备份已生成，刷新能力探测以显示回滚入口
           void loadCapability()
         } else if (state.status === 'failed') {
-          notifyError(state.error || t('admin.systemUpdate.failed'))
+          notifyError(updateError.value || t('admin.systemUpdate.failed'))
         }
       }
     } catch {
@@ -240,10 +258,12 @@ function stopPolling() {
 }
 
 async function handleStartUpdate() {
+  const target = checkResult.value?.latest_version
+  if (!target || !canOneClickUpgrade.value || isUpdating.value) return
   const ok = await confirmAction({
-    title: t('admin.systemUpdate.confirmTitle'),
-    description: t('admin.systemUpdate.confirmDescription', {
-      version: checkResult.value?.latest_version || '',
+    title: t('admin.systemUpdate.confirmTitle', { version: target }),
+    description: t(custom.value ? 'admin.systemUpdate.customConfirm' : 'admin.systemUpdate.confirmDescription', {
+      version: target,
     }),
     confirmText: t('admin.systemUpdate.upgradeNow'),
   })
@@ -251,7 +271,7 @@ async function handleStartUpdate() {
 
   starting.value = true
   try {
-    const res = await adminAPI.startSystemUpdate()
+    const res = await adminAPI.startSystemUpdate(custom.value ? target : undefined)
     updateState.value = (res.data?.data as UpdateState) || null
     startPolling()
   } catch (err: any) {
@@ -356,6 +376,8 @@ watch(
   (open) => {
     if (open) {
       copied.value = false
+      capability.value = null
+      updateState.value = null
       void loadCheck()
       void loadCapability()
     } else {
@@ -387,6 +409,11 @@ onBeforeUnmount(stopPolling)
         </div>
 
         <template v-else-if="checkResult">
+          <div v-if="custom" class="space-y-1 rounded-md border bg-muted/40 px-3 py-2.5">
+            <p class="font-medium">{{ t('admin.systemUpdate.customTitle') }}</p>
+            <p class="text-xs leading-5 text-muted-foreground">{{ t('admin.systemUpdate.customHint') }}</p>
+            <p v-if="checkResult.has_update && !capability?.can_update" class="text-xs text-amber-700 dark:text-amber-400">{{ t('admin.systemUpdate.customBlocked') }}</p>
+          </div>
           <div
             class="flex items-start gap-2 rounded-md border px-3 py-2"
             :class="checkResult.has_update ? 'border-amber-500/40 bg-amber-500/5 text-amber-600 dark:text-amber-400' : 'border-emerald-500/40 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400'"
@@ -432,7 +459,7 @@ onBeforeUnmount(stopPolling)
                 :style="{ width: `${progressPercent}%` }"
               ></div>
             </div>
-            <p class="text-xs text-muted-foreground">{{ t('admin.systemUpdate.keepOpenHint') }}</p>
+            <p class="text-xs text-muted-foreground">{{ t(custom ? 'admin.systemUpdate.customWait' : 'admin.systemUpdate.keepOpenHint') }}</p>
           </div>
 
           <!-- 已替换二进制，等待重启生效 -->
@@ -464,7 +491,7 @@ onBeforeUnmount(stopPolling)
               <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
               <span class="text-xs font-medium">{{ t('admin.systemUpdate.failed') }}</span>
             </div>
-            <p class="break-all text-xs text-muted-foreground">{{ updateState.error }}</p>
+            <p class="break-all text-xs text-muted-foreground">{{ updateError }}</p>
           </div>
 
           <!-- 环境不支持一键升级：给出对应的手动升级方式 -->

@@ -6,6 +6,7 @@ import (
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/selfupdate"
+	"github.com/dujiao-next/internal/version"
 
 	"github.com/gin-gonic/gin"
 )
@@ -14,6 +15,14 @@ import (
 // 前端据此决定展示升级按钮还是手动升级指引（容器部署走 compose 命令）。
 // GET /api/v1/admin/system/update/capability
 func (h *AdminHandler) GetUpdateCapability(c *gin.Context) {
+	if version.BuildType == version.BuildTypeCustom {
+		capability := selfupdate.Detect()
+		state, err := selfupdate.ChannelState(version.CustomChannelDir)
+		capability.CanUpdate = err == nil && ginutil.IsSuperAdmin(c) && selfupdate.ChannelAvailable(version.CustomChannelDir)
+		capability.BlockReason = selfupdate.BlockNone
+		response.Success(c, gin.H{"capability": capability, "state": state})
+		return
+	}
 	response.Success(c, gin.H{
 		"capability": selfupdate.Detect(),
 		"state":      h.updates.Snapshot(),
@@ -23,6 +32,32 @@ func (h *AdminHandler) GetUpdateCapability(c *gin.Context) {
 // StartUpdate 启动一键升级任务。任务在后台执行，进度由 GetUpdateStatus 轮询。
 // POST /api/v1/admin/system/update/start
 func (h *AdminHandler) StartUpdate(c *gin.Context) {
+	if version.BuildType == version.BuildTypeCustom {
+		if !ginutil.IsSuperAdmin(c) || c.GetUint("admin_api_token_id") != 0 {
+			ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
+			return
+		}
+		var req struct {
+			Target string `json:"target_version" binding:"required,max=80"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+			return
+		}
+		state, err := selfupdate.RequestInstall(c.Request.Context(), version.CustomChannelDir, version.Version, req.Target)
+		switch {
+		case err == nil:
+			logOperation(c, "custom_update_started", "target_version", req.Target)
+			response.Success(c, state)
+		case errors.Is(err, selfupdate.ErrNoUpdateAvailable):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.update_already_latest", nil)
+		case errors.Is(err, selfupdate.ErrUpdateInProgress):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.update_in_progress", nil)
+		default:
+			ginutil.RespondError(c, response.CodeInternal, "error.update_failed", err)
+		}
+		return
+	}
 	err := h.updates.Start(c.Request.Context())
 	switch {
 	case err == nil:
@@ -44,6 +79,15 @@ func (h *AdminHandler) StartUpdate(c *gin.Context) {
 // GetUpdateStatus 轮询升级任务进度
 // GET /api/v1/admin/system/update/status
 func (h *AdminHandler) GetUpdateStatus(c *gin.Context) {
+	if version.BuildType == version.BuildTypeCustom {
+		state, err := selfupdate.ChannelState(version.CustomChannelDir)
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.update_check_failed", err)
+			return
+		}
+		response.Success(c, state)
+		return
+	}
 	response.Success(c, h.updates.Snapshot())
 }
 
@@ -62,6 +106,10 @@ type rollbackRequest struct {
 // `dujiao-next rollback`，它不依赖 HTTP 服务与数据库。
 // POST /api/v1/admin/system/update/rollback
 func (h *AdminHandler) RollbackUpdate(c *gin.Context) {
+	if version.BuildType == version.BuildTypeCustom {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.update_not_supported", nil)
+		return
+	}
 	var req rollbackRequest
 	// 允许空 body：老前端与 curl 调用不带 JSON 时按 force=false 处理
 	_ = c.ShouldBindJSON(&req)

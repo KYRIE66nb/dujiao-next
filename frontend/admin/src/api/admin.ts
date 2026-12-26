@@ -446,8 +446,8 @@ export const adminAPI = {
   checkSystemUpdate: (params?: { owner?: string; repo?: string }) =>
     api.get('/admin/system/version/check', { params }),
   getUpdateCapability: () => api.get('/admin/system/update/capability'),
-  getUpdateStatus: () => api.get('/admin/system/update/status'),
-  startSystemUpdate: () => api.post('/admin/system/update/start'),
+  getUpdateStatus: (quiet = false) => api.get('/admin/system/update/status', { quiet }),
+  startSystemUpdate: (target?: string) => api.post('/admin/system/update/start', target ? { target_version: target } : undefined),
   // force：迁移已开始或元数据不可信时，确认风险后强制回滚
   rollbackSystemUpdate: (data?: { force?: boolean }) =>
     api.post('/admin/system/update/rollback', data ?? {}),

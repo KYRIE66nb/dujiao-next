@@ -1,6 +1,42 @@
 package version
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCustomChannelVersions(t *testing.T) {
+	for _, test := range []struct {
+		latest, current string
+		newer, invalid  bool
+	}{
+		{"v1.6.2+custom.10", "v1.6.2+custom.9", true, false},
+		{"v1.6.2+custom.2", "v1.6.2+custom.2", false, false},
+		{"v1.6.2+custom.3", "v1.6.2+custom.12", false, false},
+		{"v1.6.3+custom.1", "v1.6.2+custom.19", true, false},
+		{"v1.6.2+custom.99", "v1.7.0+custom.1", false, false},
+		{"v1.7.0", "v1.6.2+custom.1", false, true},
+		{"v1.6.2+custom.01", "v1.6.2+custom.1", false, true},
+		{"v1.6.2+custom.3", "v1.6.2", false, true},
+	} {
+		newer, err := IsNewerCustomVersion(test.latest, test.current)
+		if newer != test.newer || (err != nil) != test.invalid {
+			t.Fatalf("%+v got %v %v", test, newer, err)
+		}
+	}
+	dir := t.TempDir()
+	if _, err := CheckCustomRelease(dir, "v1.6.2+custom.1"); err == nil {
+		t.Fatal("missing feed must fail closed")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "latest.json"), []byte(`{"version":"v1.6.2+custom.2","notes":"private","published_at":"2026-12-23T10:00:00Z","release_url":"https://example.invalid"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := CheckCustomRelease(dir, "v1.6.2+custom.1")
+	if err != nil || !info.HasUpdate || info.ReleaseURL != "" || info.Channel != "custom" || info.ReleaseNotes != "private" {
+		t.Fatalf("unexpected release: %+v %v", info, err)
+	}
+}
 
 func TestIsNewerVersion(t *testing.T) {
 	cases := []struct {
