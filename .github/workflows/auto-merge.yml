@@ -1,0 +1,38 @@
+name: Auto merge
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  # An owner may approve an external contribution after its CI has finished.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+
+concurrency:
+  group: merge-main
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'varrge/dujiao-next' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/custom-channel
+      - name: Check live PR, permissions, reviews and CI before squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/custom-channel/auto_merge.py

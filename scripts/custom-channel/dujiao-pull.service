@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify and stage Dujiao custom release
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/dujiao-channel/pull.py
+TimeoutStartSec=6min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dujiao-channel
+ProtectHome=yes
+PrivateTmp=yes
+Environment=DOCKER_CONFIG=/tmp/docker

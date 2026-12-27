@@ -19,8 +19,6 @@ clean_build() {
   done
 }
 trap clean_build EXIT
-tag="localhost/dujiao-next:${release#v}"
-tag=${tag/+/-}
 go vet ./...
 go test ./...
 for app in admin user; do
@@ -35,12 +33,4 @@ done
 mkdir -p internal/web/dist
 cp -R frontend/admin/dist internal/web/dist/admin
 cp -R frontend/user/dist internal/web/dist/user
-grep -q __DJ_ADMIN_BASE__ internal/web/dist/admin/index.html
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags release,fullstack \
-  -ldflags="-s -w -X github.com/dujiao-next/internal/version.Version=$release -X github.com/dujiao-next/internal/version.BuildType=custom" \
-  -o "$output/dujiao-next" ./cmd/server
-docker buildx build --platform linux/amd64 --network none --provenance=false --load \
-  --build-arg "APP_VERSION=$release" -t "$tag" -f scripts/custom-channel/Dockerfile "$output"
-docker image save "$tag" | gzip -1 > "$output/image.tar.gz"
-docker image inspect "$tag" --format '{{.Id}}' > "$output/image.id"
-echo "$release" > "$output/version"
+bash scripts/custom-channel/package.sh "$release" "$output"

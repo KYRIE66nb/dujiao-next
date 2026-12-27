@@ -132,6 +132,8 @@ jobs:
 
   fullstack:
     name: Verify fullstack build
+    env:
+      PACKAGE: ${{ github.repository == 'varrge/dujiao-next' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -140,6 +142,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ env.PACKAGE == 'true' && '0' || '1' }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
@@ -187,4 +190,82 @@ jobs:
       # 只有带 fullstack tag 才会编译 embed_fullstack.go，
       # 默认构建覆盖不到，必须在这里单独验证一次完整的嵌入链路。
       - name: Build fullstack binary
+        if: env.PACKAGE != 'true'
         run: go build -tags release,fullstack ./cmd/server
+
+      - name: Set up Docker with the same image store as the channel
+        if: env.PACKAGE == 'true'
+        uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
+      - name: Build versioned candidate
+        if: env.PACKAGE == 'true'
+        run: |
+          base=226ad1a2d49aff00b0d997c2f8046ee4b58647fd
+          git merge-base --is-ancestor "$base" HEAD
+          count=$(git rev-list --first-parent --count "$base..HEAD")
+          test "$count" -gt 0
+          bash scripts/custom-channel/package.sh "v1.6.2+custom.$((12+count))" "$RUNNER_TEMP/candidate"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: env.PACKAGE == 'true'
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: Publish signed candidate
+    needs: [installer, api, release-config, fullstack, channel-policy]
+    if: >-
+      github.repository == 'varrge/dujiao-next' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    environment: custom-publish
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/custom-channel
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Sign the manifest
+        env:
+          CHANNEL_SIGNING_KEY: ${{ secrets.CHANNEL_SIGNING_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$CHANNEL_SIGNING_KEY" > "$key"
+          unset CHANNEL_SIGNING_KEY
+          python3 -I scripts/custom-channel/publish.py "$RUNNER_TEMP/candidate" --assets --key "$key" \
+            --notes "自有渠道 · 通过全部检查的主分支版本 ${GITHUB_SHA:0:12}"
+      - name: Publish only the current main commit, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          version=$(cat version)
+          [[ $version =~ ^v1\.6\.2\+custom\.([1-9][0-9]*)$ ]]
+          tag="custom-1.6.2-${BASH_REMATCH[1]}"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ $current != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main."
+            exit 0
+          fi
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            echo "Already published $version."
+            exit 0
+          fi
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$version" --notes "Verified custom build: $GITHUB_SHA" \
+            release.json release.sig image.tar.gz

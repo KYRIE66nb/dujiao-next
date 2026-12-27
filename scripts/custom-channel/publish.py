@@ -17,7 +17,9 @@ def main():
     parser = argparse.ArgumentParser(description="Sign a custom build and stage it without installing it.")
     parser.add_argument("directory", type=Path)
     parser.add_argument("--key", required=True, type=Path)
-    parser.add_argument("--host", required=True)
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--host")
+    destination.add_argument("--assets", action="store_true", help="prepare signed files for GitHub Releases")
     parser.add_argument("--ssh-config", type=Path)
     parser.add_argument("--notes", required=True)
     args = parser.parse_args()
@@ -35,6 +37,10 @@ def main():
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     signature = subprocess.check_output(["ssh-keygen", "-Y", "sign", "-f", args.key,
                                          "-n", "dujiao-custom-release"], input=payload)
+    if args.assets:
+        (folder / "release.json").write_bytes(payload)
+        (folder / "release.sig").write_bytes(signature)
+        return
     command = ["ssh", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"]
     if args.ssh_config:
         command += ["-F", args.ssh_config]
