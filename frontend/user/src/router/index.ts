@@ -239,6 +239,7 @@ const router = createRouter({
                 { path: 'apply', name: 'reseller-apply', component: () => import('../views/reseller/ResellerApply.vue') },
                 { path: 'domains', name: 'reseller-domains', component: () => import('../views/reseller/ResellerDomains.vue') },
                 { path: 'site', name: 'reseller-site', component: () => import('../views/reseller/ResellerSiteConfig.vue') },
+                { path: 'theme', name: 'reseller-theme', component: () => import('../views/reseller/ResellerTheme.vue') },
                 { path: 'team', name: 'reseller-team', component: () => import('../views/reseller/ResellerTeam.vue') },
                 { path: 'members', name: 'reseller-members', component: () => import('../views/reseller/ResellerMembers.vue') },
                 { path: 'products', name: 'reseller-products', component: () => import('../views/reseller/ResellerProducts.vue') },

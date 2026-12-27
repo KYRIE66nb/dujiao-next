@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dujiao-next/internal/modules/reseller/application/sitetheme"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
@@ -430,6 +431,9 @@ func (s *SiteConfigService) ApplyPublicConfigOverlay(ctx context.Context, tenant
 		return out, nil
 	}
 	applyResellerSiteConfigToPublicConfig(out, cfg)
+	if err := sitetheme.ApplyToPublicConfig(out, cfg.ThemeJSON); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

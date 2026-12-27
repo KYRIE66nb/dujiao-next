@@ -3,14 +3,16 @@ import { useAppStore } from '../stores/app'
 /**
  * 店面模板系统（站长全局切换 · 渐进并行迁移）
  *
- * - 当前激活模板优先级：本地预览覆盖(?template=) > 站点全局配置(storefront_template) > 上次访问时的模板 > 默认 classic
- * - classic 沿用现有 ../views/*，vault 落在 ./vault/*，atelier 落在 ./atelier/*；
+ * - 当前激活模板优先级：工作台实时预览(?theme_preview=1) > 本地预览覆盖(?template=) > 站点全局配置(storefront_template)
+ *   > 上次访问时的模板 > 默认 classic
+ * - classic 沿用现有 ../views/*，其余模板落在 ./<name>/*；
  *   独立模板缺页时自动回退 classic，并通过各自 Layout/CSS 令牌统一整站视觉。
+ * - market / arcade 只在代理站的「页面风格」里提供，主站后台不可选。
  */
 
-export type StorefrontTemplate = 'classic' | 'vault' | 'atelier'
+export type StorefrontTemplate = 'classic' | 'vault' | 'atelier' | 'market' | 'arcade'
 
-export const STOREFRONT_TEMPLATES: StorefrontTemplate[] = ['classic', 'vault', 'atelier']
+export const STOREFRONT_TEMPLATES: StorefrontTemplate[] = ['classic', 'vault', 'atelier', 'market', 'arcade']
 export const DEFAULT_TEMPLATE: StorefrontTemplate = 'classic'
 
 const OVERRIDE_KEY = 'dj-storefront-template'
@@ -38,11 +40,19 @@ const readRemembered = (): StorefrontTemplate | null => {
     }
 }
 
+/**
+ * 工作台「页面风格」的实时预览：页面嵌在同源 iframe 里，URL 带 ?theme_preview=1&base=<模板>。
+ * 只在当前页面实例内生效，不写 localStorage，避免把预览状态带给店铺访客视角。
+ */
+let themePreview: { template: StorefrontTemplate } | null = null
+
+export const isThemePreview = (): boolean => themePreview !== null
+
 let rememberedTemplate = typeof window === 'undefined' ? null : readRemembered()
 
 /** 站点配置返回后调用：记住这次生效的模板，供下次打开时在配置返回前使用。 */
 export const rememberTemplate = (value: unknown): void => {
-    if (!isTemplate(value) || value === rememberedTemplate) return
+    if (themePreview || !isTemplate(value) || value === rememberedTemplate) return
     rememberedTemplate = value
     try {
         localStorage.setItem(REMEMBER_KEY, value)
@@ -52,7 +62,7 @@ export const rememberTemplate = (value: unknown): void => {
 }
 
 /** 站点配置返回之前，是否已经知道该用哪套模板（预览覆盖或上次访问的记录）。 */
-export const hasTemplateHint = (): boolean => readOverride() !== null || rememberedTemplate !== null
+export const hasTemplateHint = (): boolean => themePreview !== null || readOverride() !== null || rememberedTemplate !== null
 
 /**
  * 预览用：URL 带 ?template=vault / ?template=classic 时持久化到 localStorage，
@@ -62,7 +72,13 @@ export const hasTemplateHint = (): boolean => readOverride() !== null || remembe
 export const initTemplateOverride = (): void => {
     if (typeof window === 'undefined') return
     try {
-        const param = new URLSearchParams(window.location.search).get('template')
+        const query = new URLSearchParams(window.location.search)
+        const previewBase = query.get('base')
+        if (query.get('theme_preview') === '1' && window.parent !== window) {
+            themePreview = { template: isTemplate(previewBase) ? previewBase : DEFAULT_TEMPLATE }
+            return
+        }
+        const param = query.get('template')
         if (param === 'reset') {
             localStorage.removeItem(OVERRIDE_KEY)
         } else if (isTemplate(param)) {
@@ -75,6 +91,7 @@ export const initTemplateOverride = (): void => {
 
 /** 当前激活的店面模板。 */
 export const getActiveTemplate = (): StorefrontTemplate => {
+    if (themePreview) return themePreview.template
     const override = readOverride()
     if (override) return override
     try {
@@ -88,8 +105,7 @@ export const getActiveTemplate = (): StorefrontTemplate => {
 }
 
 // 各独立模板页面（按需动态加载）。key 形如 './vault/Home.vue'、'./atelier/Home.vue'
-const vaultViews = import.meta.glob('./vault/**/*.vue')
-const atelierViews = import.meta.glob('./atelier/**/*.vue')
+const templateViews = import.meta.glob(['./{vault,atelier,market,arcade}/*.vue', './{vault,atelier}/auth/*.vue'])
 
 type ViewLoader = () => Promise<unknown>
 
@@ -98,15 +114,5 @@ type ViewLoader = () => Promise<unknown>
  * 用法：`component: templateView('Home', () => import('../views/Home.vue'))`
  */
 export const templateView = (name: string, classicLoader: ViewLoader): ViewLoader => {
-    return () => {
-        const active = getActiveTemplate()
-        if (active === 'vault') {
-            const loader = vaultViews[`./vault/${name}.vue`]
-            if (loader) return loader()
-        } else if (active === 'atelier') {
-            const loader = atelierViews[`./atelier/${name}.vue`]
-            if (loader) return loader()
-        }
-        return classicLoader()
-    }
+    return () => (templateViews[`./${getActiveTemplate()}/${name}.vue`] ?? classicLoader)()
 }

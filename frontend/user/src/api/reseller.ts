@@ -8,6 +8,7 @@ import type {
     ResellerProductSettingUpdatePayload,
     ResellerSiteConfigPayload,
     ResellerWithdrawApplyPayload,
+    StorefrontThemeData,
 } from './types'
 
 export type TeamReviewAction = 'approve' | 'reject' | 'disable' | 'restore'
@@ -36,6 +37,16 @@ export const resellerAPI = {
         formData.append('file', file)
         return userApi.post('/reseller/upload', formData)
     },
+    theme: () => userApi.get('/reseller/theme'),
+    saveThemeDraft: (data: StorefrontThemeData) => userApi.put('/reseller/theme/draft', data),
+    uploadThemePackage: (file: File) => {
+        const formData = new FormData()
+        formData.append('file', file)
+        return userApi.post('/reseller/theme/package', formData)
+    },
+    downloadThemePackage: () => userApi.get('/reseller/theme/package', { blob: true }),
+    publishTheme: () => userApi.post('/reseller/theme/publish', {}),
+    rollbackTheme: () => userApi.post('/reseller/theme/rollback', {}),
     productSettings: (params?: any) => userApi.get('/reseller/product-settings', { params }),
     productSettingDetail: (productId: number) => userApi.get(`/reseller/product-settings/${productId}`),
     updateProductSettings: (productId: number, data: ResellerProductSettingUpdatePayload) =>

@@ -316,6 +316,38 @@ export interface ResellerSiteConfigSnapshotData {
     config?: ResellerSiteConfigData
 }
 
+export type StorefrontThemePalette = {
+    accent: string
+    page: string
+    surface: string
+    text: string
+}
+
+/** 代理站的页面风格；空字符串表示沿用所选模板（或主站）的默认值 */
+export interface StorefrontThemeData {
+    base: string
+    color_mode: string
+    radius: string
+    font: string
+    light: StorefrontThemePalette
+    dark: StorefrontThemePalette
+    css: string
+    blocks: { home_top: string; home_bottom: string; footer: string }
+}
+
+export interface ResellerThemeSnapshotData {
+    can_edit: boolean
+    draft: StorefrontThemeData
+    published: StorefrontThemeData | null
+    published_at: string | null
+    has_unpublished: boolean
+    has_previous: boolean
+    /** 过滤时去掉的标签、属性或外部图片 */
+    removed?: string[]
+    /** 风格包里没有用到的文件 */
+    ignored?: string[]
+}
+
 export type ResellerPricingMode = 'inherit' | 'markup_percent' | 'fixed_markup' | 'fixed_price'
 
 export interface ResellerProductSettingData {

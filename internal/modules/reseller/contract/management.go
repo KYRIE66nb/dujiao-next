@@ -5,6 +5,7 @@ import (
 
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 )
 
@@ -58,6 +59,13 @@ type SiteConfigRepository interface {
 	UpsertSiteConfig(config resellerdomain.SiteConfig) (*resellerdomain.SiteConfig, error)
 	GetSiteConfigByResellerID(resellerID uint) (*resellerdomain.SiteConfig, error)
 	DeleteSiteConfigByResellerID(resellerID uint) error
+}
+
+// SiteThemeRepository 是代理站页面风格用例所需的最小持久化端口。
+type SiteThemeRepository interface {
+	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
+	GetSiteConfigByResellerID(resellerID uint) (*resellerdomain.SiteConfig, error)
+	SaveSiteTheme(resellerID uint, theme jsonmap.JSON) error
 }
 
 // ManagementStore 是入驻/审批/域名管理用例所需的持久化与事务端口。

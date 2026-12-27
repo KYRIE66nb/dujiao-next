@@ -719,14 +719,14 @@ html[data-telegram-mini-app="true"] body {
    这里把主色改指向墨色，弹窗再换成浮起卡片的外形；vault / atelier 生效时 body 带 .vault-tokens / .atelier-tokens，不受影响 */
 .pc-panels,
 .reseller-console,
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']) {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']) {
   /* @theme inline 下工具类直接引用 --ui-*，所以覆盖的是这一层 */
   --ui-accent: var(--ui-text-primary);
   --ui-accent-hover: var(--ui-text-primary);
   --ui-accent-soft: color-mix(in srgb, var(--ui-text-primary) 10%, transparent);
   --ui-text-on-accent: var(--ui-bg-page);
 }
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']) {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']) {
   /* 上面 utilities 层用 !important 把 rounded-2xl/3xl 钉在这两个变量上，只能改变量 */
   --ui-radius-lg: 28px;
   --ui-radius-xl: 28px;
@@ -735,20 +735,20 @@ body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdi
   border-top-right-radius: 28px;
 }
 /* 快速购买在手机上是贴底抽屉，底边不圆 */
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']):not(.rounded-t-2xl) {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']):not(.rounded-t-2xl) {
   border-radius: 28px;
 }
 @media (min-width: 768px) {
-  body:not(.vault-tokens):not(.atelier-tokens) [role='dialog'].rounded-t-2xl {
+  body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) [role='dialog'].rounded-t-2xl {
     border-radius: 28px;
   }
 }
 /* 外壳的圆角变量不往里传，值与 :root 保持一致 */
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']) > * {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']) > * {
   --ui-radius-lg: 1rem;
   --ui-radius-xl: 1.5rem;
 }
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']) [data-slot='button'] {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']) [data-slot='button'] {
   --ui-radius-sm: 9999px;
   --ui-radius-md: 9999px;
   border-radius: 9999px;
@@ -763,33 +763,100 @@ body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdi
   color: var(--ui-bg-page);
 }
 /* 弹窗内的键盘焦点环不用浏览器默认蓝 */
-body:not(.vault-tokens):not(.atelier-tokens) :is([role='dialog'], [role='alertdialog']) :focus-visible {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([role='dialog'], [role='alertdialog']) :focus-visible {
   outline: 2px solid var(--ui-text-primary);
   outline-offset: 2px;
 }
 /* Toast：胶囊形、无描边；普通提示用墨色，成功 / 失败保留语义色 */
-body:not(.vault-tokens):not(.atelier-tokens) .toast-item {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) .toast-item {
   border-width: 0;
   border-radius: 9999px;
   padding-inline: 1.125rem;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 28px -12px rgba(0, 0, 0, 0.28);
 }
-body:not(.vault-tokens):not(.atelier-tokens) .toast-item.bg-card {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) .toast-item.bg-card {
   background-color: var(--ui-text-primary);
   color: var(--ui-bg-page);
 }
 
 /* 默认模板的勾选框、开关选中态跟主按钮一样用墨色 */
-body:not(.vault-tokens):not(.atelier-tokens) :is([data-slot='checkbox'], [data-slot='switch']) {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) :is([data-slot='checkbox'], [data-slot='switch']) {
   --ui-accent: var(--ui-text-primary);
   --ui-text-on-accent: var(--ui-bg-page);
 }
 
 /* 默认模板的主按钮统一为墨色胶囊，兜住没有单独写墨色类的 Button */
-body:not(.vault-tokens):not(.atelier-tokens) [data-slot='button'].bg-primary {
+body:not(.vault-tokens):not(.atelier-tokens, .market-tokens, .arcade-tokens) [data-slot='button'].bg-primary {
   --ui-accent: var(--ui-text-primary);
   --ui-text-on-accent: var(--ui-bg-page);
   --ui-radius-sm: 9999px;
   --ui-radius-md: 9999px;
   border-radius: 9999px;
+}
+
+/* 代理换过主色，或使用 market / arcade（没有自己的页面时回落到默认模板的页面）时，
+   上面统一成墨色的控件改用主色。class 由 useStorefrontThemeStyles 维护；:not(#_) 用来压过上面几组规则 */
+body.accent-buttons:not(#_) :is(.pc-panels, [role='dialog'], [role='alertdialog'], [data-slot='checkbox'], [data-slot='switch'], [data-slot='button'].bg-primary) {
+  --ui-accent: inherit;
+  --ui-accent-hover: inherit;
+  --ui-accent-soft: inherit;
+  --ui-text-on-accent: inherit;
+  --ui-info: inherit;
+  --ui-info-soft: inherit;
+}
+body.accent-buttons:not(#_) :is(a, button).bg-foreground {
+  background-color: var(--ui-accent);
+  color: var(--ui-text-on-accent);
+}
+body.accent-buttons:not(#_) :is(a, button).bg-foreground:hover {
+  background-color: var(--ui-accent-hover);
+}
+
+/* 代理写的页面区块：默认和各模板的正文同宽，并给出基础排版（Tailwind 重置掉了标题、列表和链接样式）。
+   放在 components 层里，代理的自定义 CSS 不分层，写 .storefront-block 就能覆盖 */
+@layer components {
+  .storefront-block {
+    @apply container mx-auto p-4 break-words;
+  }
+  body.vault-tokens .storefront-block {
+    @apply max-w-[1180px] sm:px-6;
+  }
+  body.atelier-tokens .storefront-block {
+    @apply max-w-[1240px] sm:px-6;
+  }
+  .storefront-block :is(h1, h2, h3, h4) {
+    color: inherit;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .storefront-block h1 {
+    font-size: 1.75rem;
+  }
+  .storefront-block h2 {
+    font-size: 1.375rem;
+  }
+  .storefront-block h3 {
+    font-size: 1.125rem;
+  }
+  .storefront-block a {
+    color: var(--ui-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .storefront-block ul {
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+  .storefront-block ol {
+    padding-left: 1.25rem;
+    list-style: decimal;
+  }
+  .storefront-block :is(td, th) {
+    border: 1px solid var(--ui-border);
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+  }
+  .storefront-block * + :is(h1, h2, h3, h4, p, ul, ol, table) {
+    margin-top: 0.75rem;
+  }
 }

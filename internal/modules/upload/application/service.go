@@ -62,31 +62,38 @@ func NewService(policy Policy, store contract.Store) *Service {
 
 // SaveFileWithMeta 保存上传的文件并返回完整元数据
 func (s *Service) SaveFileWithMeta(file *multipart.FileHeader, scene string) (*contract.Result, error) {
+	src, err := file.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	return s.save(src, file.Filename, file.Size, scene)
+}
+
+// SaveContent 保存已读入内存的文件（如压缩包内的图片），校验规则与表单上传一致。
+func (s *Service) SaveContent(filename string, content []byte, scene string) (*contract.Result, error) {
+	return s.save(bytes.NewReader(content), filename, int64(len(content)), scene)
+}
+
+func (s *Service) save(src io.ReadSeeker, originalName string, size int64, scene string) (*contract.Result, error) {
 	normalizedScene := normalizeUploadScene(scene)
 
 	// 验证文件大小
-	if file.Size > s.policy.MaxSize {
+	if size > s.policy.MaxSize {
 		return nil, newUploadValidationError("文件大小超过限制（最大 %d MB）", s.policy.MaxSize/1024/1024)
 	}
 
 	// 获取文件扩展名
-	ext := strings.ToLower(filepath.Ext(file.Filename))
+	ext := strings.ToLower(filepath.Ext(originalName))
 	if normalizedScene != "telegram" && len(s.policy.AllowedExtensions) > 0 {
 		if ext == "" || !isAllowedExtension(ext, s.policy.AllowedExtensions) {
 			return nil, newUploadValidationError("文件扩展名不被允许: %s", ext)
 		}
 	}
 
-	// 验证文件类型
-	src, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer src.Close()
-
 	// 读取文件头部识别 MIME 类型
 	buffer := make([]byte, 512)
-	_, err = src.Read(buffer)
+	_, err := src.Read(buffer)
 	if err != nil && err != io.EOF {
 		return nil, err
 	}
@@ -169,9 +176,9 @@ func (s *Service) SaveFileWithMeta(file *multipart.FileHeader, scene string) (*c
 
 	return &contract.Result{
 		URL:      storedURL,
-		Filename: file.Filename,
+		Filename: originalName,
 		MimeType: contentType,
-		Size:     file.Size,
+		Size:     size,
 		Width:    imgWidth,
 		Height:   imgHeight,
 	}, nil

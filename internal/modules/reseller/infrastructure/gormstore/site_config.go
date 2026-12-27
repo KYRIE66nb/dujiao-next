@@ -8,6 +8,7 @@ import (
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 
 	"gorm.io/gorm"
 )
@@ -40,13 +41,38 @@ func (r *Store) UpsertSiteConfig(input resellerdomain.SiteConfig) (*resellerdoma
 	existing.SEOJSON = input.SEOJSON
 	existing.FooterLinksJSON = input.FooterLinksJSON
 	existing.NavConfigJSON = input.NavConfigJSON
-	existing.ThemeJSON = input.ThemeJSON
+	query := r.db.Unscoped()
+	if existing.DeletedAt != nil {
+		// 恢复被重置过的配置时不带回旧风格
+		existing.ThemeJSON = input.ThemeJSON
+	} else {
+		// 页面风格由 SaveSiteTheme 单独维护，保存站点配置不能覆盖它
+		query = query.Omit("ThemeJSON")
+	}
 	existing.DeletedAt = nil
 	existing.UpdatedAt = now
-	if err := r.db.Unscoped().Save(&existing).Error; err != nil {
+	if err := query.Save(&existing).Error; err != nil {
 		return nil, err
 	}
 	return &existing, nil
+}
+
+// SaveSiteTheme 只更新页面风格字段；尚无站点配置时创建一条空配置来承载。
+func (r *Store) SaveSiteTheme(resellerID uint, theme jsonmap.JSON) error {
+	if resellerID == 0 {
+		return errors.New("invalid reseller site theme")
+	}
+	result := r.db.Model(&resellerdomain.SiteConfig{}).
+		Where("reseller_id = ? AND deleted_at IS NULL", resellerID).
+		Updates(map[string]interface{}{"theme_json": theme, "updated_at": time.Now()})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		return nil
+	}
+	_, err := r.UpsertSiteConfig(resellerdomain.SiteConfig{ResellerID: resellerID, ThemeJSON: theme})
+	return err
 }
 
 // GetSiteConfigByResellerID 按分销商资料 ID 获取站点配置。

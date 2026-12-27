@@ -53,6 +53,15 @@ const getSavedTheme = (): Theme | null => {
 // 首帧按「用户选择 → 上次站点默认 → light」渲染，配置返回后由 initTheme 校正。
 const theme = ref<Theme>(getSavedTheme() ?? resolveMode(readStorage(SITE_DEFAULT_KEY)))
 
+// 工作台里的风格预览与店铺同源、共用 localStorage，预览期间只改显示，不能写入用户的选择
+let previewing = false
+
+/** 风格预览专用：按指定模式显示明暗，不记录为用户选择。 */
+export const previewThemeMode = (mode: ThemeMode) => {
+    previewing = true
+    theme.value = resolveMode(mode)
+}
+
 const applyTheme = (newTheme: Theme) => {
     const root = document.documentElement
     root.classList.toggle('dark', newTheme === 'dark')
@@ -64,6 +73,7 @@ const applyTheme = (newTheme: Theme) => {
  * 同时缓存站点默认主题，下次首帧直接按它渲染，避免先渲染错误主题再切换造成的闪烁。
  */
 export const initTheme = (mode?: unknown) => {
+    if (previewing) return
     if (mode === 'light' || mode === 'dark' || mode === 'system') {
         writeStorage(SITE_DEFAULT_KEY, mode)
     }
@@ -77,7 +87,7 @@ export const useTheme = () => {
     const toggleTheme = () => {
         const next: Theme = theme.value === 'dark' ? 'light' : 'dark'
         theme.value = next
-        writeStorage(THEME_CHOICE_KEY, next)
+        if (!previewing) writeStorage(THEME_CHOICE_KEY, next)
     }
 
     return {

@@ -2,7 +2,7 @@
   <!-- row：列表模式的表格行。列宽与 ProductCatalog 里的表头保持一致（见 rowColsClass） -->
   <article
     v-if="row"
-    class="prow group relative cursor-pointer items-center gap-x-4 rounded-2xl bg-secondary/60 p-2 md:pr-3 focus-visible:outline-2 focus-visible:outline-primary max-md:flex max-md:gap-3 md:px-3"
+    class="storefront-product prow group relative cursor-pointer items-center gap-x-4 rounded-2xl bg-secondary/60 p-2 md:pr-3 focus-visible:outline-2 focus-visible:outline-primary max-md:flex max-md:gap-3 md:px-3"
     :class="[rowColsClass, soldOut && 'opacity-55']"
     :style="{ '--h': hue }"
     role="link"
@@ -84,7 +84,7 @@
   <!-- 无边框卡片：浅色托盘上浮着一块封面。lead 为分类首位的大卡 -->
   <article
     v-else
-    class="pcard theme-float group relative flex h-full cursor-pointer flex-col rounded-[22px] bg-card p-1.5 text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    class="storefront-product pcard theme-float group relative flex h-full cursor-pointer flex-col rounded-[22px] bg-card p-1.5 text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     :class="[lead && 'col-span-2 max-md:flex-row md:row-span-2 md:p-2', soldOut && 'opacity-60']"
     :style="{ '--h': hue }"
     role="link"
@@ -187,10 +187,9 @@ export const rowColsClass = 'md:grid md:grid-cols-[minmax(0,1fr)_6.5rem_8.5rem_8
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { Clock, ShoppingCart, Zap } from 'lucide-vue-next'
-import { getFirstImageUrl, getImageUrl, placeholderHue } from '../utils/image'
-import { useLocalized, useProductLabels } from '../composables/useProduct'
+import { useProductTile } from '../composables/useProductTile'
 
 const props = withDefaults(defineProps<{
   product: any
@@ -211,79 +210,27 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { getLocalizedText, siteCurrency, formatPrice } = useLocalized()
-const { getFulfillmentTypeLabel, getStockStatusLabel, isSoldOut, hasPromotionPrice, getPromotionPriceAmount, hasPromotionRules, hasWholesalePrices, getCardExclusivePrice } = useProductLabels()
-const exclusivePrice = computed(() => getCardExclusivePrice(props.product))
-
-const title = computed(() => getLocalizedText(props.product.title))
-const soldOut = computed(() => isSoldOut(props.product))
-const description = computed(() => getLocalizedText(props.product.description))
-
-const price = computed(() => {
-  const p = props.product
-  if (exclusivePrice.value !== null) {
-    return { amount: exclusivePrice.value, discounted: true, class: 'text-amber-600 dark:text-amber-300', aria: undefined }
-  }
-  if (hasPromotionPrice(p)) {
-    const amount = getPromotionPriceAmount(p)
-    return { amount, discounted: true, class: 'theme-price-promotion', aria: t('products.promotionPriceAria', { price: formatPrice(amount, siteCurrency.value) }) }
-  }
-  return { amount: p.price_amount, discounted: false, class: soldOut.value ? 'text-muted-foreground' : '', aria: t('products.priceAria', { price: formatPrice(p.price_amount, siteCurrency.value) }) }
-})
-
-// 封面左上角只放一个最重要的优惠标记
-const deal = computed(() => {
-  const p = props.product
-  if (exclusivePrice.value !== null) return { label: t('products.memberPriceTag'), class: 'bg-amber-400 text-black' }
-  if (hasPromotionPrice(p)) return { label: t('products.promotionTag'), class: 'bg-danger text-white' }
-  if (hasWholesalePrices(p)) return { label: t('products.wholesaleTag'), class: 'bg-success text-white dark:bg-emerald-950 dark:text-emerald-200' }
-  if (hasPromotionRules(p)) return { label: t('products.promotionBadge'), class: 'bg-warm text-white dark:bg-amber-900 dark:text-amber-200' }
-  return null
-})
-
-const flag = computed(() => soldOut.value
-  ? { label: t('products.stockStatus.outOfStock'), class: 'bg-foreground text-background' }
-  : deal.value)
+const {
+  title,
+  description,
+  soldOut,
+  price,
+  flag,
+  monogram,
+  hue,
+  displayImageSrc,
+  hasImage,
+  handleImageError,
+  siteCurrency,
+  formatPrice,
+  getFulfillmentTypeLabel,
+  getStockStatusLabel,
+} = useProductTile(() => props.product)
 
 const stock = computed(() => ({
   low_stock: { text: 'font-medium text-warning', dot: 'bg-warning' },
   out_of_stock: { text: 'text-muted-foreground', dot: 'bg-muted-foreground/50' },
 } as Record<string, { text: string; dot: string }>)[props.product?.stock_status] ?? { text: 'text-muted-foreground', dot: 'bg-success' })
-
-// 无图时用标题首字，托盘和字的色相由商品 id 派生
-const monogram = computed(() => Array.from(title.value.trim())[0] ?? '')
-const hue = computed(() => placeholderHue(props.product?.id))
-
-const imageErrored = ref(false)
-const attemptIdx = ref(0)
-
-const imageCandidates = computed<string[]>(() => {
-  const arr: string[] = []
-  const primary = getFirstImageUrl(props.product?.images)
-  if (primary) arr.push(primary)
-  const categoryIcon = props.product?.category?.icon
-  if (categoryIcon) {
-    const resolved = getImageUrl(categoryIcon)
-    if (resolved && resolved !== primary) arr.push(resolved)
-  }
-  return arr
-})
-
-const displayImageSrc = computed(() => imageCandidates.value[attemptIdx.value] ?? '')
-const hasImage = computed(() => Boolean(displayImageSrc.value) && !imageErrored.value)
-
-watch(imageCandidates, () => {
-  attemptIdx.value = 0
-  imageErrored.value = false
-}, { deep: true })
-
-const handleImageError = () => {
-  if (attemptIdx.value < imageCandidates.value.length - 1) {
-    attemptIdx.value++
-  } else {
-    imageErrored.value = true
-  }
-}
 </script>
 
 <style scoped>

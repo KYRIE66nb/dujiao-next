@@ -1,0 +1,80 @@
+/* arcade 模板：深色游戏风，大封面网格 + 切角色块。
+   只覆盖 --ui-* 令牌；--ac-cut 是切角大小，--ac-display 是标题和价格用的窄体字 */
+.arcade-scope,
+body.arcade-tokens {
+  --ac-cut: 14px;
+  --ac-display: 'DIN Alternate', 'DIN Condensed', Bahnschrift, 'Roboto Condensed', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+  --ui-bg-page: #eef3f2;
+  --ui-bg-elevated: #ffffff;
+  --ui-bg-soft: #e3ebea;
+  --ui-bg-muted: #d8e2e1;
+  --ui-bg-overlay: rgba(255, 255, 255, 0.86);
+  --ui-bg-overlay-strong: rgba(255, 255, 255, 0.95);
+  --ui-text-primary: #0d1f22;
+  --ui-text-secondary: #33494d;
+  --ui-text-muted: #55696d;
+  --ui-text-on-accent: #ffffff;
+  --ui-border: rgba(13, 31, 34, 0.14);
+  --ui-border-strong: rgba(13, 31, 34, 0.28);
+  --ui-accent: #0b7a75;
+  --ui-accent-hover: #086661;
+  --ui-accent-soft: rgba(11, 122, 117, 0.13);
+  --ui-focus-ring: rgba(11, 122, 117, 0.26);
+  --ui-price-primary: #0d1f22;
+  --ui-price-promotion: #d0343a;
+  --ui-price-original: #55696d;
+  --ui-radius-sm: 3px;
+  --ui-radius-md: 4px;
+  --ui-radius-lg: 6px;
+  --ui-radius-xl: 8px;
+}
+
+.dark .arcade-scope,
+.dark body.arcade-tokens {
+  --ui-bg-page: #0a1416;
+  --ui-bg-elevated: #112024;
+  --ui-bg-soft: #1a2d32;
+  --ui-bg-muted: #22383e;
+  --ui-bg-overlay: rgba(17, 32, 36, 0.86);
+  --ui-bg-overlay-strong: rgba(17, 32, 36, 0.95);
+  --ui-text-primary: #eef6f5;
+  --ui-text-secondary: #c3d3d2;
+  --ui-text-muted: #8fa5a6;
+  --ui-text-on-accent: #16181d;
+  --ui-border: rgba(238, 246, 245, 0.13);
+  --ui-border-strong: rgba(238, 246, 245, 0.27);
+  --ui-accent: #ffd23f;
+  --ui-accent-hover: #ffdf73;
+  --ui-accent-soft: rgba(255, 210, 63, 0.16);
+  --ui-danger: #ff5a5f;
+  --ui-focus-ring: rgba(255, 210, 63, 0.32);
+  --ui-price-primary: #eef6f5;
+  --ui-price-promotion: #ff8084;
+  --ui-price-original: #8fa5a6;
+}
+
+.arcade-scope {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  background: var(--ui-bg-page);
+  color: var(--ui-text-primary);
+}
+
+.ac-display {
+  font-family: var(--ac-display);
+}
+
+/* 右上、左下两个对角的切角。clip-path 会把描边和外阴影一起裁掉，焦点环要画在里面 */
+.ac-cut {
+  clip-path: polygon(0 0, calc(100% - var(--ac-cut)) 0, 100% var(--ac-cut), 100% 100%, var(--ac-cut) 100%, 0 calc(100% - var(--ac-cut)));
+}
+.ac-cut-sm {
+  --ac-cut-local: calc(var(--ac-cut) * 0.6);
+  clip-path: polygon(0 0, calc(100% - var(--ac-cut-local)) 0, 100% var(--ac-cut-local), 100% 100%, var(--ac-cut-local) 100%, 0 calc(100% - var(--ac-cut-local)));
+}
+:is(.ac-cut, .ac-cut-sm):focus-visible {
+  outline: 2px solid var(--ui-text-primary);
+  outline-offset: -4px;
+}

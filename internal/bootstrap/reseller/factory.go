@@ -2,7 +2,9 @@ package resellerbootstrap
 
 import (
 	"github.com/dujiao-next/internal/app/container"
+	"github.com/dujiao-next/internal/modules/reseller/application/sitetheme"
 	adminhttp "github.com/dujiao-next/internal/modules/reseller/transport/http/admin"
+	themehttp "github.com/dujiao-next/internal/modules/reseller/transport/http/theme"
 	userhttp "github.com/dujiao-next/internal/modules/reseller/transport/http/user"
 )
 
@@ -11,6 +13,7 @@ type Handlers struct {
 	UserProductSetting  *userhttp.UserProductSettingHandler
 	UserFinance         *userhttp.UserFinanceHandler
 	UserOrder           *userhttp.UserOrderHandler
+	UserTheme           *themehttp.Handler
 	AdminManagement     *adminhttp.AdminManagementHandler
 	AdminProfileDetail  *adminhttp.AdminProfileDetailHandler
 	AdminSiteConfig     *adminhttp.AdminSiteConfigHandler
@@ -32,6 +35,7 @@ func New(c *container.Container) Handlers {
 			c.ResellerAccountingWithdraw,
 		),
 		UserOrder: userhttp.NewUserOrderHandler(c.ResellerOrderService),
+		UserTheme: themehttp.NewHandler(sitetheme.NewService(c.ResellerStore, c.UploadService)),
 		AdminManagement: adminhttp.NewAdminManagementHandler(
 			c.ResellerManagementService, c.ResellerStore, c.AuthzAuditService,
 		),
