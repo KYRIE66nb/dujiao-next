@@ -165,15 +165,6 @@
             {{ t('navbar.login') }}
           </RouterLink>
 
-          <!-- 移动端账户入口：部分手机浏览器会按桌面宽度渲染，底部导航可能落在可视区外，顶栏需始终可达 -->
-          <RouterLink
-            :to="userAuthStore.isAuthenticated ? '/me' : '/auth/login'"
-            class="grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground lg:hidden"
-            :aria-label="userAuthStore.isAuthenticated ? t('navbar.personalCenter') : t('navbar.login')"
-          >
-            <User class="h-4 w-4" />
-          </RouterLink>
-
           <!-- 移动端更多菜单 -->
           <button
             type="button"
@@ -227,27 +218,6 @@
             </button>
           </div>
 
-          <!-- 账户与购物 -->
-          <div class="mb-3 space-y-1 border-b pb-3">
-            <RouterLink
-              v-for="item in accountNavItems"
-              :key="item.path"
-              :to="item.path"
-              class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
-              active-class="!bg-primary/10 !font-semibold !text-primary"
-              @click="showMobileMenu = false"
-            >
-              <component :is="item.icon" class="h-4 w-4 shrink-0 opacity-75" />
-              <span>{{ t(item.label) }}</span>
-              <span
-                v-if="item.path === '/cart' && cartCount > 0"
-                class="ml-auto inline-grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 font-mono text-[11px] font-bold leading-none text-primary-foreground"
-              >
-                {{ cartCount > 99 ? '99+' : cartCount }}
-              </span>
-            </RouterLink>
-          </div>
-
           <div class="space-y-1">
             <button
               type="button"
@@ -281,6 +251,16 @@
                 <span>{{ item.label }}</span>
               </a>
             </template>
+
+            <RouterLink
+              v-if="!userAuthStore.isAuthenticated"
+              to="/guest/orders"
+              class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              @click="showMobileMenu = false"
+            >
+              <ClipboardList class="h-4 w-4 shrink-0 opacity-75" />
+              <span>{{ t('navbar.guestOrders') }}</span>
+            </RouterLink>
 
             <button
               v-if="userAuthStore.isAuthenticated"
@@ -466,7 +446,6 @@ import {
   Github,
   Headphones,
   Languages,
-  LogIn,
   LogOut,
   Mail,
   Menu,
@@ -474,11 +453,9 @@ import {
   Moon,
   Search,
   Send,
-  ShoppingBag,
   ShoppingCart,
   Sun,
   User,
-  Wallet,
   X,
 } from 'lucide-vue-next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -536,21 +513,6 @@ const changeLanguage = (code: string) => {
 }
 
 const cartCount = computed(() => cartStore.totalItems)
-
-/** 移动端抽屉顶部的账户入口，随登录态切换 */
-const accountNavItems = computed(() => [
-  ...(userAuthStore.isAuthenticated
-    ? [
-        { path: '/me', label: 'navbar.personalCenter', icon: User },
-        { path: '/me/orders', label: 'personalCenter.tabs.orders', icon: ShoppingBag },
-        { path: '/me/wallet', label: 'personalCenter.tabs.wallet', icon: Wallet },
-      ]
-    : [
-        { path: '/auth/login', label: 'navbar.login', icon: LogIn },
-        { path: '/guest/orders', label: 'navbar.guestOrders', icon: ClipboardList },
-      ]),
-  { path: '/cart', label: 'navbar.cart', icon: ShoppingCart },
-])
 
 const isEditableElement = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false

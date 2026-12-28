@@ -282,7 +282,7 @@
                 <div>
                   <div class="font-semibold text-foreground">{{ getLocalizedText(item.title) }}</div>
                   <div class="mt-1 text-xs text-muted-foreground">
-                    {{ t('orderDetail.quantityLabel') }}：{{ item.quantity }}
+                    {{ t('orderDetail.quantityLabel') }}：{{ item.quantity }} · {{ t('orderDetail.itemFulfillmentLabel') }}：{{ fulfillmentTypeLabelText(item.fulfillment_type) }}
                   </div>
                   <div v-if="orderItemSkuText(item)" class="mt-0.5 text-xs text-muted-foreground">
                     {{ t('orderDetail.itemSkuLabel') }}：{{ orderItemSkuText(item) }}
@@ -474,7 +474,7 @@ const {
   customerFeeApplied, customerFeeAmountDisplay, payableAmountDisplay, walletBalanceDisplay,
   expectedWalletPaidDisplay, expectedOnlinePayDisplay, expectedOnlinePayCents, requiresOnlineChannel,
   paymentWalletPaidDisplay, paymentOnlinePayDisplay, isChannelDisabledForAmount, channelAmountLimitHint, canSubmitPayment,
-  formatDate, statusLabel, formatMoney, hasDiscountAmount, formatDiscountMoney, getLocalizedText, orderItemSkuText,
+  formatDate, statusLabel, formatMoney, hasDiscountAmount, formatDiscountMoney, getLocalizedText, orderItemSkuText, fulfillmentTypeLabelText,
   handleCopyPayLink, handleCopyWalletAddress, handleOpenPayLink, restoreCachedPayment, handleChangePaymentMethod,
   handlePayment, handleGuestAuthSubmit, handleRefresh,
 } = usePayment()

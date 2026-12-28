@@ -40,6 +40,9 @@
                     <div v-if="orderItemSkuText(item)" class="mt-0.5 text-xs text-muted-foreground">
                       {{ t('orderDetail.itemSkuLabel') }}：{{ orderItemSkuText(item) }}
                     </div>
+                    <div class="mt-0.5 text-xs text-muted-foreground">
+                      {{ t('orderDetail.itemFulfillmentLabel') }}：{{ fulfillmentTypeLabelText(item.fulfillment_type) }}
+                    </div>
                     <div v-if="item.tags && item.tags.length" class="mt-2 flex flex-wrap gap-1.5">
                       <Badge v-for="(tag, index) in item.tags" :key="index" variant="neutral" size="sm" class="rounded-[6px]">
                         {{ tag }}
@@ -103,6 +106,7 @@
             </div>
             <div v-if="child.fulfillment" class="space-y-2">
               <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>{{ t('orderDetail.fulfillmentType') }}：{{ fulfillmentTypeLabelText(child.fulfillment.type) }}</span>
                 <span>{{ t('orderDetail.fulfillmentStatus') }}：{{ fulfillmentStatusLabelText(child.fulfillment.status) }}</span>
               </div>
               <div v-if="isFulfillmentTruncated(child.fulfillment)" class="mt-2 space-y-2">
@@ -190,6 +194,7 @@
       </div>
 
       <div class="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        <span>{{ t('orderDetail.fulfillmentType') }}：{{ fulfillmentTypeLabelText(order.fulfillment.type) }}</span>
         <span>{{ t('orderDetail.fulfillmentStatus') }}：{{ fulfillmentStatusLabelText(order.fulfillment.status) }}</span>
       </div>
 
@@ -248,6 +253,9 @@
               <div class="mt-0.5 text-xs text-muted-foreground">{{ t('orderDetail.quantityLabel') }}：{{ item.quantity }}</div>
               <div v-if="orderItemSkuText(item)" class="mt-0.5 text-xs text-muted-foreground">
                 {{ t('orderDetail.itemSkuLabel') }}：{{ orderItemSkuText(item) }}
+              </div>
+              <div class="mt-0.5 text-xs text-muted-foreground">
+                {{ t('orderDetail.itemFulfillmentLabel') }}：{{ fulfillmentTypeLabelText(item.fulfillment_type) }}
               </div>
               <div v-if="item.tags && item.tags.length" class="mt-2 flex flex-wrap gap-1.5">
                 <Badge v-for="(tag, index) in item.tags" :key="index" variant="neutral" size="sm" class="rounded-[6px]">
@@ -404,6 +412,7 @@ withDefaults(defineProps<{
   showWalletFields?: boolean
   statusLabel: (status: string) => string
   statusVariant: (status: string) => BadgeVariants['variant']
+  fulfillmentTypeLabelText: (type: string) => string
   fulfillmentStatusLabelText: (status: string) => string
   formatDate: (raw?: string) => string
   getLocalizedText: (jsonData: any) => string

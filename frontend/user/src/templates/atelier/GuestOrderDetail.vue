@@ -75,6 +75,7 @@
           :order="order"
           :status-label="statusLabel"
           :status-variant="statusVariant"
+          :fulfillment-type-label-text="fulfillmentTypeLabelText"
           :fulfillment-status-label-text="fulfillmentStatusLabelText"
           :format-date="formatDate"
           :get-localized-text="getLocalizedText"
@@ -120,7 +121,7 @@ const { t } = useI18n()
 const {
   order, authError, auth, viewState, handleAuthSubmit, clearAuth,
   fulfillmentDownloading, handleDownloadFulfillment,
-  statusLabel, statusVariant, fulfillmentStatusLabelText,
+  statusLabel, statusVariant, fulfillmentTypeLabelText, fulfillmentStatusLabelText,
   formatDate, getLocalizedText, formatMoney, formatDiscountMoney, hasDiscountAmount,
   refundReasonText, showRefundRecordsCard, refundRecords, showTimeCard,
   orderItemImage, orderItemSkuText, manualSubmissionRows,

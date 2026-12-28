@@ -55,6 +55,19 @@
                     >
                       <span class="truncate">{{ categoryName }}</span>
                     </span>
+                    <span
+                      class="inline-flex h-5.5 items-center gap-1.5 rounded-[6px] border px-2 text-[11px] font-semibold"
+                      :class="product.fulfillment_type === 'auto'
+                        ? 'border-success/30 bg-success-soft text-success'
+                        : 'border-border bg-secondary text-muted-foreground'"
+                    >
+                      <span
+                        class="h-1.5 w-1.5 rounded-full"
+                        :class="product.fulfillment_type === 'auto' ? 'bg-success' : 'bg-muted-foreground/60'"
+                        aria-hidden="true"
+                      ></span>
+                      {{ getFulfillmentTypeLabel(product.fulfillment_type) }}
+                    </span>
                     <span class="inline-flex h-5.5 items-center gap-1 rounded-[6px] border bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground">
                       <UserPlus v-if="product.purchase_type === 'guest'" class="h-3 w-3" aria-hidden="true" />
                       <Lock v-else class="h-3 w-3" aria-hidden="true" />
@@ -286,6 +299,13 @@
               </div>
 
               <div class="flex items-center justify-between gap-4">
+                <dt class="shrink-0 text-muted-foreground">{{ t('atelier.receiptDelivery') }}</dt>
+                <dd class="font-medium" :class="product.fulfillment_type === 'auto' ? 'text-success' : 'text-foreground'">
+                  {{ getFulfillmentTypeLabel(product.fulfillment_type) }}
+                </dd>
+              </div>
+
+              <div class="flex items-center justify-between gap-4">
                 <dt class="shrink-0 text-muted-foreground">{{ t('atelier.receiptUnitQty') }}</dt>
                 <dd class="font-mono font-medium text-foreground">
                   {{ formatPrice(price.final, siteCurrency) }} × {{ quantity }}
@@ -373,6 +393,14 @@
                 </p>
               </div>
             </div>
+
+            <!-- 底部交付提示 -->
+            <div class="mt-4 flex items-center gap-2 rounded-[10px] border bg-secondary/50 px-3 py-2.5 text-xs text-muted-foreground">
+              <ShieldCheck class="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+              <span>
+                {{ product.fulfillment_type === 'auto' ? t('atelier.assurance.autoDesc') : t('atelier.assurance.manualDesc') }}
+              </span>
+            </div>
           </aside>
         </div>
 
@@ -435,6 +463,7 @@ import {
   Minus,
   Plus,
   RotateCw,
+  ShieldCheck,
   ShoppingCart,
   Tag,
   UserPlus,
@@ -473,7 +502,7 @@ const setupMobileBarObserver = () => {
 
 const {
   getLocalizedText, siteCurrency, formatPrice,
-  getPurchaseTypeLabel, getStockStatusLabel,
+  getPurchaseTypeLabel, getFulfillmentTypeLabel, getStockStatusLabel,
   hasPromotionPrice, getPromotionPriceAmount, getPromotionSaveAmount,
   hasSkuPromotionPrice, getSkuPromotionSaveAmount,
   hasPromotionRules, getPromotionRules,

@@ -1,9 +1,8 @@
 <template>
-  <!-- 精密规格横表行模式（与 AtelierCatalog 表头共用 atelierRowColsClass 保证严格对齐）。
-       小屏改为两行：标题独占首行，价格 / 库存 / 购买在次行，避免长标题被价格挤断 -->
+  <!-- 精密规格横表行模式（与 AtelierCatalog 表头共用 atelierRowColsClass 保证严格对齐） -->
   <article
     v-if="row"
-    class="storefront-product prism-row group relative cursor-pointer items-center gap-x-4 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-secondary/65 focus-visible:outline-2 focus-visible:outline-primary max-md:grid max-md:grid-cols-[2.5rem_auto_minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 md:px-5"
+    class="prism-row group relative cursor-pointer items-center gap-x-4 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-secondary/65 focus-visible:outline-2 focus-visible:outline-primary max-md:flex max-md:gap-3 md:px-5"
     :class="[atelierRowColsClass, soldOut && 'opacity-55']"
     :style="{ '--h': hue }"
     role="link"
@@ -11,9 +10,9 @@
     @click="$emit('click', product.slug)"
     @keydown.enter="$emit('click', product.slug)"
   >
-    <div class="flex min-w-0 items-center gap-3 max-md:contents">
+    <div class="flex min-w-0 items-center gap-3 max-md:flex-1">
       <div
-        class="atelier-stage relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[10px] max-md:row-span-2 max-md:self-start"
+        class="atelier-stage relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[10px]"
         :class="soldOut && 'grayscale'"
       >
         <img
@@ -34,7 +33,7 @@
         </span>
       </div>
 
-      <div class="min-w-0 flex-1 max-md:col-span-3">
+      <div class="min-w-0 flex-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold leading-snug text-foreground">
           <span class="line-clamp-2 md:line-clamp-1">{{ title }}</span>
           <span
@@ -48,17 +47,46 @@
         <p v-if="description" class="mt-0.5 truncate text-xs text-muted-foreground max-md:hidden">
           {{ description }}
         </p>
+        <!-- 小屏将交付方式与库存并入标题下方 -->
+        <p class="mt-1 flex items-center gap-2 truncate text-xs text-muted-foreground md:hidden">
+          <span class="inline-flex items-center gap-1">
+            <span
+              class="h-1.5 w-1.5 shrink-0 rounded-full"
+              :class="product.fulfillment_type === 'auto' ? 'bg-success' : 'bg-muted-foreground/50'"
+              aria-hidden="true"
+            ></span>
+            {{ getFulfillmentTypeLabel(product.fulfillment_type) }}
+          </span>
+          <span :class="stock.text">{{ getStockStatusLabel(product) }}</span>
+        </p>
       </div>
     </div>
 
+    <!-- 交付方式 -->
+    <div class="max-md:hidden">
+      <span
+        class="inline-flex h-6 items-center gap-1.5 rounded-[6px] border px-2 text-[11.5px] font-semibold"
+        :class="product.fulfillment_type === 'auto'
+          ? 'border-success/30 bg-success-soft text-success'
+          : 'border-border bg-secondary text-muted-foreground'"
+      >
+        <span
+          class="h-1.5 w-1.5 shrink-0 rounded-full"
+          :class="product.fulfillment_type === 'auto' ? 'bg-success' : 'bg-muted-foreground/60'"
+          aria-hidden="true"
+        ></span>
+        <span class="truncate">{{ getFulfillmentTypeLabel(product.fulfillment_type) }}</span>
+      </span>
+    </div>
+
     <!-- 库存状态 -->
-    <span class="flex min-w-0 items-center gap-1.5 font-mono text-xs max-md:order-1" :class="stock.text">
+    <span class="flex min-w-0 items-center gap-1.5 font-mono text-xs max-md:hidden" :class="stock.text">
       <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="stock.dot" aria-hidden="true"></span>
       <span class="truncate">{{ getStockStatusLabel(product) }}</span>
     </span>
 
     <!-- 价格 -->
-    <div class="flex shrink-0 flex-col items-end tabular-nums max-md:flex-row-reverse max-md:items-baseline max-md:gap-1.5">
+    <div class="flex shrink-0 flex-col items-end tabular-nums">
       <span
         v-if="price.discounted"
         class="theme-price-original text-[11px] leading-tight"
@@ -76,13 +104,13 @@
     <!-- 操作按钮 -->
     <button
       type="button"
-      class="inline-flex h-8 shrink-0 items-center justify-center gap-1 justify-self-end rounded-[9px] border bg-secondary px-3 text-xs font-semibold text-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground disabled:pointer-events-none disabled:opacity-40 max-md:order-2 max-md:h-9 max-md:w-9 max-md:px-0"
+      class="inline-flex h-8 shrink-0 items-center justify-center gap-1 justify-self-end rounded-[9px] border bg-secondary px-3 text-xs font-semibold text-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground disabled:pointer-events-none disabled:opacity-40 max-md:w-8 max-md:px-0"
       :aria-label="t('products.quickBuyAria')"
       :disabled="soldOut"
       @click.stop="$emit('quickBuy', product)"
       @keydown.enter.stop
     >
-      <ShoppingCart class="h-4 w-4 md:hidden" />
+      <ShoppingCart v-if="!soldOut" class="h-3.5 w-3.5 md:hidden" />
       <span class="max-md:hidden">{{ soldOut ? t('quickBuy.soldOut') : t('atelier.buyShort') }}</span>
     </button>
   </article>
@@ -90,7 +118,7 @@
   <!-- 方案 B 精密科技卡片模式：横向头像头区 + 真实简介 + 技术规格芯片 + 底部虚线价格与配置选购 -->
   <article
     v-else
-    class="storefront-product prism-pcard prism-card group relative flex h-full cursor-pointer flex-col rounded-[16px] bg-card p-4.5 text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    class="prism-pcard prism-card group relative flex h-full cursor-pointer flex-col rounded-[16px] bg-card p-4.5 text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     :class="soldOut && 'opacity-60'"
     :style="{ '--h': hue }"
     role="link"
@@ -124,13 +152,16 @@
       </div>
 
       <div class="min-w-0 flex-1">
-        <div v-if="categoryLabel || flag" class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2">
           <span v-if="categoryLabel" class="truncate text-[11px] font-semibold text-muted-foreground">
             {{ categoryLabel }}
           </span>
+          <span v-else class="text-[11px] font-semibold text-muted-foreground">
+            {{ product.fulfillment_type === 'auto' ? t('atelier.autoShort') : t('atelier.manualShort') }}
+          </span>
           <span
             v-if="flag"
-            class="ml-auto inline-flex h-[20px] shrink-0 items-center rounded-[6px] border px-1.5 text-[10.5px] font-semibold"
+            class="inline-flex h-[20px] shrink-0 items-center rounded-[6px] border px-1.5 text-[10.5px] font-semibold"
             :class="flag.chipClass"
           >
             {{ flag.label }}
@@ -148,8 +179,22 @@
       {{ description }}
     </p>
 
-    <!-- 真实属性芯片：实时库存状态 + 商品标签 -->
+    <!-- 真实属性芯片：交付方式 + 实时库存状态 + 商品标签 -->
     <div class="mb-4 mt-3 flex flex-wrap items-center gap-1.5">
+      <span
+        class="inline-flex h-[22px] items-center gap-1.5 rounded-[6px] border px-2 text-[11px] font-semibold"
+        :class="product.fulfillment_type === 'auto'
+          ? 'border-success/30 bg-success-soft text-success'
+          : 'border-border bg-secondary text-muted-foreground'"
+      >
+        <span
+          class="h-1.5 w-1.5 shrink-0 rounded-full"
+          :class="product.fulfillment_type === 'auto' ? 'bg-success' : 'bg-muted-foreground/60'"
+          aria-hidden="true"
+        ></span>
+        <span>{{ getFulfillmentTypeLabel(product.fulfillment_type) }}</span>
+      </span>
+
       <span
         class="inline-flex h-[22px] items-center gap-1 rounded-[6px] border bg-secondary/70 px-2 font-mono text-[11px] font-medium"
         :class="stock.text"
@@ -202,8 +247,8 @@
 </template>
 
 <script lang="ts">
-/** 规格横表列宽：商品 | 库存 | 单价 | 操作。表头与行共用保证严格对齐 */
-export const atelierRowColsClass = 'md:grid md:grid-cols-[minmax(0,1fr)_7.5rem_8.25rem_5.5rem]'
+/** 规格横表列宽：商品 | 交付方式 | 库存 | 单价 | 操作。表头与行共用保证严格对齐 */
+export const atelierRowColsClass = 'md:grid md:grid-cols-[minmax(0,1.9fr)_7.25rem_7.5rem_8.25rem_5.5rem]'
 </script>
 
 <script setup lang="ts">
@@ -233,6 +278,7 @@ defineEmits<{
 const { t } = useI18n()
 const { getLocalizedText, siteCurrency, formatPrice } = useLocalized()
 const {
+  getFulfillmentTypeLabel,
   getStockStatusLabel,
   isSoldOut,
   hasPromotionPrice,

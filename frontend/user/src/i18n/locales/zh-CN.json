@@ -78,6 +78,8 @@
   },
   "atelier": {
     "trustAuto": "7×24h 自动化秒级交付",
+    "autoShort": "自动交付",
+    "manualShort": "人工交付",
     "buyShort": "选购",
     "quickSearch": "快速检索",
     "heroSubtitle": "直接输入关键词或选择分类，快速查看实时库存与规格报价。",
@@ -89,12 +91,17 @@
     "receiptUnavailable": "暂不可购",
     "receiptProduct": "商品",
     "receiptSku": "已选规格",
+    "receiptDelivery": "交付方式",
     "receiptUnitQty": "单价 × 数量",
     "receiptSubtotal": "预计小计",
     "stepSku": "选择商品规格",
     "stepQty": "配置购买数量",
     "stepDetail": "商品详情与说明",
-    "changelogTag": "UPDATES"
+    "changelogTag": "UPDATES",
+    "assurance": {
+      "autoDesc": "支付完成后系统自动交付",
+      "manualDesc": "专人核验快速交付"
+    }
   },
   "breadcrumb": {
     "label": "面包屑导航",

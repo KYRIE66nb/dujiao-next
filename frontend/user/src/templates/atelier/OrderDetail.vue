@@ -85,6 +85,7 @@
           show-wallet-fields
           :status-label="statusLabel"
           :status-variant="statusVariant"
+          :fulfillment-type-label-text="fulfillmentTypeLabelText"
           :fulfillment-status-label-text="fulfillmentStatusLabelText"
           :format-date="formatDate"
           :get-localized-text="getLocalizedText"
@@ -129,7 +130,7 @@ const { t } = useI18n()
 
 const {
   loading, order, debouncedLoadOrder, cancelOrder,
-  statusLabel, statusVariant, fulfillmentStatusLabelText,
+  statusLabel, statusVariant, fulfillmentTypeLabelText, fulfillmentStatusLabelText,
   formatDate, getLocalizedText, formatMoney, formatDiscountMoney, hasDiscountAmount, hasAmount,
   refundReasonText, showRefundRecordsCard, refundRecords, showTimeCard,
   orderItemImage, orderItemSkuText, manualSubmissionRows,

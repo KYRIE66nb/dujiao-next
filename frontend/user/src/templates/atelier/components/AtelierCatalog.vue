@@ -242,6 +242,7 @@
               aria-hidden="true"
             >
               <span>{{ t('bottomNav.products') }}</span>
+              <span>{{ t('productDetail.fulfillmentLabel') }}</span>
               <span>{{ t('quickBuy.stock') }}</span>
               <span class="text-right">{{ t('products.price') }}</span>
               <span></span>
@@ -250,6 +251,7 @@
               <AtelierProductCard
                 v-for="product in group.products"
                 :key="product.id"
+                class="storefront-product"
                 :product="product"
                 :category-name="group.categoryName"
                 row
@@ -263,6 +265,7 @@
             <AtelierProductCard
               v-for="product in group.products"
               :key="product.id"
+              class="storefront-product"
               :product="product"
               :category-name="group.categoryName"
               @click="goToProduct"
