@@ -51,14 +51,14 @@
         <p class="mt-1 border-t px-3 pb-1 pt-2.5 text-xs text-muted-foreground">{{ t('navbar.selectLanguage') }}</p>
         <button
           v-for="language in LANGUAGES"
-          :key="language.code"
+          :key="language"
           type="button"
           :class="menuItemClass"
-          :aria-pressed="appStore.locale === language.code"
-          @click="changeLanguage(language.code)"
+          :aria-pressed="appStore.locale === language"
+          @click="changeLanguage(language)"
         >
-          <span class="flex-1 text-left" :class="appStore.locale === language.code && 'font-semibold'">{{ language.name }}</span>
-          <Check v-if="appStore.locale === language.code" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span class="flex-1 text-left" :class="appStore.locale === language && 'font-semibold'">{{ t(`navbar.languages.${language}`) }}</span>
+          <Check v-if="appStore.locale === language" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         </button>
       </PopoverContent>
     </Popover>
@@ -85,11 +85,7 @@ import { useCartStore } from '../../stores/cart'
 import { useUserAuthStore } from '../../stores/userAuth'
 import { useTheme } from '../../utils/theme'
 
-const LANGUAGES = [
-  { code: 'zh-CN', name: '简体中文' },
-  { code: 'zh-TW', name: '繁體中文' },
-  { code: 'en-US', name: 'English' },
-]
+const LANGUAGES = ['zh-CN', 'zh-TW', 'en-US']
 
 const actionClass =
   'inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary'

@@ -309,7 +309,12 @@
     "guestOrders": "Guest Lookup",
     "logout": "Logout",
     "selectLanguage": "Select Language",
-    "more": "More"
+    "more": "More",
+    "languages": {
+      "zh-CN": "简体中文",
+      "zh-TW": "繁體中文",
+      "en-US": "English"
+    }
   },
   "toast": {
     "addedToCart": "Added to cart"

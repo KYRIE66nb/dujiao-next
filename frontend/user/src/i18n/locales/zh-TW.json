@@ -309,7 +309,12 @@
     "guestOrders": "遊客查單",
     "logout": "退出",
     "selectLanguage": "選擇語言",
-    "more": "更多"
+    "more": "更多",
+    "languages": {
+      "zh-CN": "简体中文",
+      "zh-TW": "繁體中文",
+      "en-US": "English"
+    }
   },
   "toast": {
     "addedToCart": "已加入購物車"
