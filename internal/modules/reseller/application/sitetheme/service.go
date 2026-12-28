@@ -95,7 +95,7 @@ func (s *Service) SaveDraft(userID uint, revision string, theme resellerdomain.S
 }
 
 // ImportPackage 解析风格包并写入草稿。包里没有的部分沿用现有草稿。
-func (s *Service) ImportPackage(userID uint, revision string, data []byte) (*Snapshot, error) {
+func (s *Service) ImportPackage(userID uint, revision string, data []byte) (snapshot *Snapshot, err error) {
 	resellerID, raw, err := s.load(userID)
 	if err != nil {
 		return nil, err
@@ -123,6 +123,17 @@ func (s *Service) ImportPackage(userID uint, revision string, data []byte) (*Sna
 		return nil, err
 	}
 
+	// 图片先于草稿落盘。只撤销本次创建的文件，不能根据主题中的 URL 删除已有图片。
+	var discard []func() error
+	defer func() {
+		if err != nil {
+			for _, remove := range discard {
+				if cleanupErr := remove(); cleanupErr != nil {
+					err = errors.Join(err, cleanupErr)
+				}
+			}
+		}
+	}()
 	urls := make(map[string]string, len(referenced))
 	for name := range referenced {
 		result, err := s.images.SaveContent(path.Base(name), pkg.images[name], "reseller")
@@ -133,6 +144,7 @@ func (s *Service) ImportPackage(userID uint, revision string, data []byte) (*Sna
 			}
 			return nil, err
 		}
+		discard = append(discard, result.Discard)
 		urls[name] = result.URL
 	}
 	cleaned, removed, err := normalizeTheme(theme, newImageResolver(func(name string) (string, bool) {

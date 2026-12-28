@@ -163,7 +163,7 @@ func (s *Service) save(src io.ReadSeeker, originalName string, size int64, scene
 	now := time.Now()
 	year := now.Format("2006")
 	month := now.Format("01")
-	storedURL, err := s.store.Save(contract.StoreInput{
+	storedURL, discard, err := s.store.Save(contract.StoreInput{
 		Source:   src,
 		Scene:    normalizedScene,
 		Year:     year,
@@ -176,6 +176,7 @@ func (s *Service) save(src io.ReadSeeker, originalName string, size int64, scene
 
 	return &contract.Result{
 		URL:      storedURL,
+		Discard:  discard,
 		Filename: originalName,
 		MimeType: contentType,
 		Size:     size,

@@ -47,7 +47,8 @@ func (r *memoryRepo) UpdateSiteTheme(_ uint, change func(jsonmap.JSON) (jsonmap.
 }
 
 type memoryImages struct {
-	saved []string
+	saved     []string
+	discarded []string
 	// onSave 模拟上传还在处理图片时，别的窗口做了其他操作
 	onSave func()
 }
@@ -60,7 +61,7 @@ func (m *memoryImages) SaveContent(filename string, content []byte, scene string
 	if m.onSave != nil {
 		m.onSave()
 	}
-	return &uploadcontract.Result{URL: fmt.Sprintf("/uploads/%s/%d.png", scene, len(m.saved))}, nil
+	return &uploadcontract.Result{Discard: func() error { m.discarded = append(m.discarded, filename); return nil }, URL: fmt.Sprintf("/uploads/%s/%d.png", scene, len(m.saved))}, nil
 }
 
 func newTestService(status string) (*Service, *memoryRepo, *memoryImages) {
@@ -237,6 +238,9 @@ func TestSlowImportKeepsThemePublishedMeanwhile(t *testing.T) {
 	if !errors.Is(err, ErrRevisionConflict) {
 		t.Fatalf("expected conflict, got %v", err)
 	}
+	if !slices.Equal(images.discarded, []string{"a.png"}) {
+		t.Fatalf("conflicting import left files behind: %v", images.discarded)
+	}
 	if snapshot, err := service.Get(1); err != nil || snapshot.Published == nil || snapshot.Published.Base != "market" || snapshot.Draft.CSS != "" {
 		t.Fatalf("the published theme must survive: %+v %v", snapshot, err)
 	}
@@ -299,7 +303,7 @@ func TestImportPackageRewritesImagesAndReportsRemovals(t *testing.T) {
 	if draft.Blocks.Footer != "<p>保留</p>" {
 		t.Errorf("parts missing from the package must stay: %q", draft.Blocks.Footer)
 	}
-	if !slices.Equal(images.saved, []string{"bg.png"}) {
+	if len(images.discarded) != 0 || !slices.Equal(images.saved, []string{"bg.png"}) {
 		t.Errorf("only referenced images should be stored: %v", images.saved)
 	}
 	if !slices.Equal(snapshot.Removed, []string{"<script>"}) || !slices.Equal(snapshot.Ignored, []string{"app.js", "images/unused.png"}) {

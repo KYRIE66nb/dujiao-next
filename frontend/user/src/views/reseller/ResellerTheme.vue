@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-5">
+  <div class="space-y-5" :inert="loading">
     <ResellerSectionHeader :title="t('resellerConsole.theme.title')" :description="t('resellerConsole.theme.description')" />
 
     <ResellerPageState v-if="!snapshot && loading" loading :title="t('resellerConsole.common.loading')" />
@@ -158,8 +158,12 @@ const template = computed<BuiltinThemeBase>(() => {
   return isBuiltinThemeBase(site) ? site : 'classic'
 })
 
-const accept = (next: ResellerThemeSnapshotData) => {
+// 编辑器每次修改都会替换 draft。等待响应时若有新输入，只更新服务端基线，保留本地编辑。
+const accept = async (request: Promise<{ data: { data: ResellerThemeSnapshotData } }>) => {
+  const submitted = draft.value
+  const { data: { data: next } } = await request
   snapshot.value = next
+  if (draft.value !== submitted) return
   draft.value = normalizeStorefrontTheme(next.draft)
 }
 
@@ -188,8 +192,7 @@ const run = async (action: () => Promise<void>) => {
 const load = async () => {
   loading.value = true
   try {
-    const response = await resellerAPI.theme()
-    accept(response.data.data)
+    await accept(resellerAPI.theme())
     syncPreviewMode()
   } catch {
     snapshot.value = null
@@ -207,23 +210,26 @@ const pickBase = (base: string) => {
 // 每次修改都带上页面当前这份内容的版本，别处改过时由后端拒绝，不会互相覆盖
 const revision = () => snapshot.value?.revision ?? ''
 
-const saveDraft = async () => accept((await resellerAPI.saveThemeDraft(draft.value, revision())).data.data)
+const saveDraft = async () => {
+  await accept(resellerAPI.saveThemeDraft(draft.value, revision()))
+  if (dirty.value) toast.info(t('resellerConsole.theme.status.unsaved'))
+  return !dirty.value
+}
 
 const save = () => run(async () => {
-  await saveDraft()
-  toast.success(t('resellerConsole.theme.messages.saved'))
+  if (await saveDraft()) toast.success(t('resellerConsole.theme.messages.saved'))
 })
 
 const publish = () => run(async () => {
   if (dirty.value) {
-    await saveDraft()
+    if (!(await saveDraft())) return
     // 保存时有内容被过滤：先停下来让代理看过预览，再点一次才发布
     if (snapshot.value?.removed?.length) {
       toast.info(t('resellerConsole.theme.messages.reviewFirst'))
       return
     }
   }
-  accept((await resellerAPI.publishTheme(revision())).data.data)
+  await accept(resellerAPI.publishTheme(revision()))
   toast.success(t('resellerConsole.theme.messages.published'))
 })
 
@@ -242,7 +248,7 @@ const reload = async () => {
 const rollback = async () => {
   if (!(await confirmDiscard())) return
   await run(async () => {
-    accept((await resellerAPI.rollbackTheme(revision())).data.data)
+    await accept(resellerAPI.rollbackTheme(revision()))
     syncPreviewMode()
     toast.success(t('resellerConsole.theme.messages.rolledBack'))
   })
@@ -254,7 +260,7 @@ const onPackage = async (event: Event) => {
   input.value = ''
   if (!file || !(await confirmDiscard())) return
   await run(async () => {
-    accept((await resellerAPI.uploadThemePackage(file, revision())).data.data)
+    await accept(resellerAPI.uploadThemePackage(file, revision()))
     syncPreviewMode()
     toast.success(t('resellerConsole.theme.messages.uploaded'))
   })
@@ -262,7 +268,7 @@ const onPackage = async (event: Event) => {
 
 const download = () => run(async () => {
   // 导出的是服务端草稿，先把页面上的修改存进去
-  if (dirty.value) await saveDraft()
+  if (dirty.value && !(await saveDraft())) return
   const { data } = await resellerAPI.downloadThemePackage()
   // 业务错误也是 HTTP 200，只是内容为 JSON，不能当成 ZIP 存下来
   if (data.type.includes('json')) throw new Error(JSON.parse(await data.text()).msg)
