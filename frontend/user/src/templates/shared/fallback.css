@@ -1,0 +1,10 @@
+/* market / arcade 没有自己的商品详情、购物车、结算、个人中心等页面，回落到默认模板的页面。
+   默认模板把按钮写成胶囊、卡片写成 22/28px 圆角，变量管不到，这里收成当前模板的圆角 */
+body:is(.market-tokens, .arcade-tokens) :is([class*='rounded-[2'], [role='dialog'], [role='alertdialog']) {
+  border-radius: var(--ui-radius-lg);
+}
+
+body:is(.market-tokens, .arcade-tokens)
+  :is(a, button, input):is(.rounded-full, .theme-pill-link):not([role='switch'], [role='radio'], [type='radio']) {
+  border-radius: var(--ui-radius-md);
+}

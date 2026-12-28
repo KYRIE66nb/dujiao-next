@@ -2,9 +2,12 @@ package localstore
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/iotest"
 
 	"github.com/dujiao-next/internal/modules/upload/contract"
 )
@@ -12,7 +15,7 @@ import (
 func TestStoreSavesFileUnderConfiguredRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "uploads")
 	store := New(root)
-	url, err := store.Save(contract.StoreInput{
+	url, discard, err := store.Save(contract.StoreInput{
 		Source:   bytes.NewBufferString("asset-content"),
 		Scene:    "common",
 		Year:     "2026",
@@ -31,5 +34,25 @@ func TestStoreSavesFileUnderConfiguredRoot(t *testing.T) {
 	}
 	if string(data) != "asset-content" {
 		t.Fatalf("saved content got %q", data)
+	}
+	if err := discard(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "common", "2026", "07", "asset.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("discard should remove the saved file: %v", err)
+	}
+}
+
+func TestFailedCopyRemovesPartialFile(t *testing.T) {
+	root := t.TempDir()
+	_, _, err := New(root).Save(contract.StoreInput{
+		Source:   io.MultiReader(bytes.NewBufferString("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)),
+		Filename: "partial.png",
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected copy error, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "partial.png")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial file remains: %v", err)
 	}
 }

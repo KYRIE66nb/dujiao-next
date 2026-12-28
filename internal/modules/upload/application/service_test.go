@@ -15,13 +15,13 @@ type memoryStore struct {
 	data []byte
 }
 
-func (s *memoryStore) Save(input contract.StoreInput) (string, error) {
+func (s *memoryStore) Save(input contract.StoreInput) (string, func() error, error) {
 	data, err := io.ReadAll(input.Source)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	s.data = data
-	return "/uploads/" + input.Scene + "/" + input.Year + "/" + input.Month + "/" + input.Filename, nil
+	return "/uploads/" + input.Scene + "/" + input.Year + "/" + input.Month + "/" + input.Filename, func() error { s.data = nil; return nil }, nil
 }
 
 func TestUploadServiceSaveFileAllowsArchiveForTelegramScene(t *testing.T) {

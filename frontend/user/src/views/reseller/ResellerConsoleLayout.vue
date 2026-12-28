@@ -60,6 +60,7 @@ import {
   FileText,
   Globe,
   LayoutGrid,
+  Palette,
   Settings,
   ShoppingBag,
   Tag,
@@ -101,6 +102,7 @@ const groupDefs: Array<{ key: string; titleKey: string; items: NavDef[] }> = [
     items: [
       { to: '/reseller/domains', label: 'resellerConsole.nav.domains', icon: Globe },
       { to: '/reseller/site', label: 'resellerConsole.nav.site', icon: Settings },
+      { to: '/reseller/theme', label: 'resellerConsole.nav.theme', icon: Palette },
       { to: '/reseller/products', label: 'resellerConsole.nav.products', icon: Tag },
     ],
   },

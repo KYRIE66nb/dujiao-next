@@ -302,7 +302,12 @@
     "guestOrders": "遊客查單",
     "logout": "退出",
     "selectLanguage": "選擇語言",
-    "more": "更多"
+    "more": "更多",
+    "languages": {
+      "zh-CN": "简体中文",
+      "zh-TW": "繁體中文",
+      "en-US": "English"
+    }
   },
   "toast": {
     "addedToCart": "已加入購物車"
@@ -1505,6 +1510,7 @@
       "apply": "開通申請",
       "domains": "域名管理",
       "site": "店鋪設定",
+      "theme": "頁面風格",
       "products": "商品定價",
       "orders": "銷售訂單",
       "finance": "財務概覽",
@@ -1633,6 +1639,158 @@
         "support": "客服",
         "seo": "SEO",
         "announcement": "公告"
+      }
+    },
+    "theme": {
+      "title": "頁面風格",
+      "description": "為自己的店鋪換一套頁面：先選內建風格，再改顏色、加區塊，也可以上傳自己的風格包。發布之前，顧客看到的還是原來的頁面。",
+      "live": "店鋪現在用的是「{name}」，{time} 更新",
+      "status": {
+        "live": "已發布",
+        "unpublished": "有修改未發布",
+        "unsaved": "有修改未儲存",
+        "none": "還沒有自訂"
+      },
+      "actions": {
+        "save": "儲存草稿",
+        "publish": "發布",
+        "rollback": "換回上一版",
+        "download": "下載目前風格",
+        "upload": "上傳風格包",
+        "reload": "載入最新內容"
+      },
+      "messages": {
+        "saved": "草稿已儲存",
+        "published": "已發布，店鋪頁面已更新",
+        "rolledBack": "已換回上一版",
+        "uploaded": "風格包已存為草稿，看過預覽再發布",
+        "reviewFirst": "有內容被移除了，請看過預覽後再點一次發布"
+      },
+      "notices": {
+        "removed": "以下內容不允許使用，已自動移除",
+        "ignored": "風格包裡這些檔案沒有用到"
+      },
+      "discard": {
+        "title": "放棄未儲存的修改？",
+        "message": "頁面上還沒儲存的修改會遺失。"
+      },
+      "presets": {
+        "title": "選擇風格",
+        "classic": {
+          "name": "經典",
+          "description": "圓角卡片、墨色按鈕，適合各類商品"
+        },
+        "vault": {
+          "name": "數位保險庫",
+          "description": "靛藍大橫幅和圓潤字體，適合禮品卡、會員"
+        },
+        "atelier": {
+          "name": "精密科技",
+          "description": "懸浮導覽、置中搜尋，適合軟體授權"
+        },
+        "market": {
+          "name": "貨架",
+          "description": "左側分類、雙欄清單，適合商品很多的店"
+        },
+        "arcade": {
+          "name": "街機",
+          "description": "深色底、大封面、切角色塊，適合遊戲點卡"
+        },
+        "follow": {
+          "name": "系統預設",
+          "description": "平台更換預設風格時跟著換"
+        }
+      },
+      "package": {
+        "title": "風格包",
+        "description": "下載目前風格，在電腦上改好再傳回來。上傳後先存為草稿，不會直接上線。",
+        "guideTitle": "風格包裡有什麼",
+        "files": {
+          "manifest": "內建風格、顏色、圓角、字體和預設明暗",
+          "css": "自訂樣式",
+          "homeTop": "首頁頂部區塊",
+          "homeBottom": "首頁底部區塊",
+          "footer": "頁尾上方區塊",
+          "images": "樣式和區塊裡用到的圖片，用相對路徑引用，例如 images/banner.png。以前傳過的圖片會寫成 /uploads/ 位址，保留原樣就好，不用重新放進來"
+        },
+        "rules": "ZIP 格式，不超過 10MB。包裡沒有的檔案會沿用現有草稿。腳本、表單、內嵌網頁和外部圖片不能使用。"
+      },
+      "editor": {
+        "title": "編輯內容",
+        "look": "外觀",
+        "blocks": "頁面區塊",
+        "css": "自訂 CSS"
+      },
+      "colors": {
+        "title": "顏色",
+        "accent": "主色",
+        "accentHint": "按鈕、選中的分類、連結",
+        "page": "頁面背景",
+        "pageHint": "整個頁面的底色",
+        "surface": "卡片背景",
+        "surfaceHint": "商品卡片、彈窗、輸入框",
+        "text": "文字",
+        "textHint": "標題和內文，次要文字會自動變淺",
+        "reset": "還原",
+        "lowContrast": "文字和背景的顏色太接近，顧客可能看不清。"
+      },
+      "radius": {
+        "title": "圓角",
+        "default": "風格預設",
+        "sharp": "直角",
+        "soft": "小圓角",
+        "round": "大圓角"
+      },
+      "font": {
+        "title": "字體",
+        "default": "風格預設",
+        "system": "系統黑體",
+        "serif": "宋體",
+        "rounded": "圓體",
+        "mono": "等寬"
+      },
+      "mode": {
+        "title": "顧客首次打開時",
+        "default": "系統預設",
+        "light": "淺色",
+        "dark": "深色",
+        "system": "跟隨裝置"
+      },
+      "blocks": {
+        "title": "區塊位置",
+        "home_top": "首頁頂部",
+        "home_topHint": "顯示在首頁商品列表上方，適合放橫幅或活動說明。",
+        "home_bottom": "首頁底部",
+        "home_bottomHint": "顯示在首頁商品列表下方，適合放購買須知。",
+        "footer": "頁尾上方",
+        "footerHint": "顯示在首頁、商品頁、購物車等頁面的頁尾上方。",
+        "placeholder": "在這裡寫 HTML，留空則不顯示",
+        "rules": "支援標題、段落、圖片、連結、清單和表格，可以寫 style。腳本、表單、內嵌網頁和外部圖片儲存時會移除。"
+      },
+      "css": {
+        "title": "自訂 CSS",
+        "placeholder": ".storefront-block h2 {'{'}\n  letter-spacing: 0.02em;\n{'}'}",
+        "hooks": "商品卡片用 .storefront-product 選取，頁面區塊用 .storefront-block。顏色寫 var(--ui-accent) 會跟著外觀裡的主色變。",
+        "rules": "對首頁、商品頁、購物車和說明頁生效。登入、結帳、付款和訂單頁只跟隨上面設定的顏色。不能使用 {'@'}import 和外部網址，圖片請先上傳。"
+      },
+      "code": {
+        "insertImage": "插入圖片",
+        "insertSample": "填入範例"
+      },
+      "samples": {
+        "heroTitle": "新店開張",
+        "heroText": "在這裡寫活動內容。",
+        "helpTitle": "購買須知",
+        "helpText": "在這裡寫發貨時間和售後說明。",
+        "footerText": "在這裡寫客服時間和聯絡方式。"
+      },
+      "preview": {
+        "title": "即時預覽",
+        "device": "預覽裝置",
+        "desktop": "電腦",
+        "mobile": "手機",
+        "reload": "重新載入預覽",
+        "hint": "預覽用的是目前網址下的商品和店名，可以直接點進商品頁查看。"
       }
     },
     "products": {

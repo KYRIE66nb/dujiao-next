@@ -19,6 +19,7 @@ import (
 	ordertransport "github.com/dujiao-next/internal/modules/order/transport/http"
 	paymenttransport "github.com/dujiao-next/internal/modules/payment/transport/http"
 	paymentcallbacktransport "github.com/dujiao-next/internal/modules/payment/transport/http/callback"
+	resellerthemetransport "github.com/dujiao-next/internal/modules/reseller/transport/http/theme"
 	resellertransport "github.com/dujiao-next/internal/modules/reseller/transport/http/user"
 	publicconfigtransport "github.com/dujiao-next/internal/modules/settings/transport/http/public"
 	wallettransport "github.com/dujiao-next/internal/modules/wallet/transport/http"
@@ -38,6 +39,7 @@ func registerStorefrontRoutes(
 	userResellerProductSettingHandler *resellertransport.UserProductSettingHandler,
 	userResellerFinanceHandler *resellertransport.UserFinanceHandler,
 	userResellerOrderHandler *resellertransport.UserOrderHandler,
+	userResellerThemeHandler *resellerthemetransport.Handler,
 	userApiCredentialHandler *apicredentialtransport.UserHandler,
 	userAuditLogHandler *auditlogtransport.UserHandler,
 	userGiftCardHandler *giftcardtransport.UserHandler,
@@ -171,6 +173,7 @@ func registerStorefrontRoutes(
 			resellertransport.RegisterUserProductSettingRoutes(resellerConsole, userResellerProductSettingHandler)
 			resellertransport.RegisterUserFinanceRoutes(resellerConsole, userResellerFinanceHandler)
 			resellertransport.RegisterUserOrderRoutes(resellerConsole, userResellerOrderHandler)
+			resellerthemetransport.RegisterRoutes(resellerConsole, userResellerThemeHandler)
 		}
 
 		// API 对接凭证仅主站可用，不允许分站账号按主站供货价采购。

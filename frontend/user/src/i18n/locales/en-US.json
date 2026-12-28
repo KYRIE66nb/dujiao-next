@@ -302,7 +302,12 @@
     "guestOrders": "Guest Lookup",
     "logout": "Logout",
     "selectLanguage": "Select Language",
-    "more": "More"
+    "more": "More",
+    "languages": {
+      "zh-CN": "简体中文",
+      "zh-TW": "繁體中文",
+      "en-US": "English"
+    }
   },
   "toast": {
     "addedToCart": "Added to cart"
@@ -1505,6 +1510,7 @@
       "apply": "Application",
       "domains": "Domains",
       "site": "Store settings",
+      "theme": "Page style",
       "products": "Product pricing",
       "orders": "Sales orders",
       "finance": "Finance",
@@ -1633,6 +1639,158 @@
         "support": "Support",
         "seo": "SEO",
         "announcement": "Announcement"
+      }
+    },
+    "theme": {
+      "title": "Page style",
+      "description": "Give your store its own look. Pick a built-in style, then change colors and add blocks, or upload your own style package. Customers keep seeing the current pages until you publish.",
+      "live": "Live style: {name}, updated {time}",
+      "status": {
+        "live": "Published",
+        "unpublished": "Changes not published",
+        "unsaved": "Changes not saved",
+        "none": "Not customized yet"
+      },
+      "actions": {
+        "save": "Save draft",
+        "publish": "Publish",
+        "rollback": "Restore previous version",
+        "download": "Download current style",
+        "upload": "Upload style package",
+        "reload": "Load latest version"
+      },
+      "messages": {
+        "saved": "Draft saved",
+        "published": "Published. Your store is updated.",
+        "rolledBack": "Previous version restored",
+        "uploaded": "Package saved as a draft. Check the preview, then publish.",
+        "reviewFirst": "Some content was removed. Check the preview, then publish again."
+      },
+      "notices": {
+        "removed": "These items aren't allowed and were removed",
+        "ignored": "These files in the package weren't used"
+      },
+      "discard": {
+        "title": "Discard unsaved changes?",
+        "message": "Changes you haven't saved on this page will be lost."
+      },
+      "presets": {
+        "title": "Choose a style",
+        "classic": {
+          "name": "Classic",
+          "description": "Rounded cards and dark buttons. Fits any catalog."
+        },
+        "vault": {
+          "name": "Digital Vault",
+          "description": "Indigo banner and rounded type. Good for gift cards and memberships."
+        },
+        "atelier": {
+          "name": "Prism Tech",
+          "description": "Floating nav and centered search. Good for software licenses."
+        },
+        "market": {
+          "name": "Shelf",
+          "description": "Category sidebar and two-column list. Good for large catalogs."
+        },
+        "arcade": {
+          "name": "Arcade",
+          "description": "Dark background, large covers and cut corners. Good for game cards."
+        },
+        "follow": {
+          "name": "Platform default",
+          "description": "Changes whenever the platform default changes."
+        }
+      },
+      "package": {
+        "title": "Style package",
+        "description": "Download the current style, edit it on your computer and upload it again. Uploads are saved as a draft and never go live on their own.",
+        "guideTitle": "What's in a package",
+        "files": {
+          "manifest": "Built-in style, colors, corners, font and default light or dark mode",
+          "css": "Custom styles",
+          "homeTop": "Block at the top of the home page",
+          "homeBottom": "Block at the bottom of the home page",
+          "footer": "Block above the footer",
+          "images": "Images used by the styles and blocks. Use relative paths such as images/banner.png. Images uploaded earlier appear as /uploads/ addresses. Leave them as they are, with no need to add them again"
+        },
+        "rules": "ZIP file, up to 10MB. Anything missing from the package keeps its current draft value. Scripts, forms, embedded pages and external images aren't allowed."
+      },
+      "editor": {
+        "title": "What to edit",
+        "look": "Appearance",
+        "blocks": "Page blocks",
+        "css": "Custom CSS"
+      },
+      "colors": {
+        "title": "Colors",
+        "accent": "Accent",
+        "accentHint": "Buttons, selected category, links",
+        "page": "Page background",
+        "pageHint": "Behind the whole page",
+        "surface": "Card background",
+        "surfaceHint": "Product cards, dialogs, inputs",
+        "text": "Text",
+        "textHint": "Headings and body. Secondary text gets lighter automatically.",
+        "reset": "Reset",
+        "lowContrast": "The text and background colors are too close. Customers may have trouble reading."
+      },
+      "radius": {
+        "title": "Corners",
+        "default": "Style default",
+        "sharp": "Square",
+        "soft": "Slightly rounded",
+        "round": "Very rounded"
+      },
+      "font": {
+        "title": "Font",
+        "default": "Style default",
+        "system": "System",
+        "serif": "Serif",
+        "rounded": "Rounded",
+        "mono": "Monospace"
+      },
+      "mode": {
+        "title": "On a customer's first visit",
+        "default": "Platform default",
+        "light": "Light",
+        "dark": "Dark",
+        "system": "Match device"
+      },
+      "blocks": {
+        "title": "Block position",
+        "home_top": "Home, top",
+        "home_topHint": "Shown above the product list on the home page. Good for a banner or promotion.",
+        "home_bottom": "Home, bottom",
+        "home_bottomHint": "Shown below the product list on the home page. Good for buying notes.",
+        "footer": "Above footer",
+        "footerHint": "Shown above the footer on the home, product, cart and similar pages.",
+        "placeholder": "Write HTML here. Leave empty to hide the block.",
+        "rules": "Headings, paragraphs, images, links, lists and tables work, and so does the style attribute. Scripts, forms, embedded pages and external images are removed when you save."
+      },
+      "css": {
+        "title": "Custom CSS",
+        "placeholder": ".storefront-block h2 {'{'}\n  letter-spacing: 0.02em;\n{'}'}",
+        "hooks": "Use .storefront-product to select product cards and .storefront-block for page blocks. Write var(--ui-accent) to follow the accent set under Appearance.",
+        "rules": "Applies to the home, product, cart and policy pages. Sign-in, checkout, payment and order pages only follow the colors set above. {'@'}import and external addresses aren't allowed. Upload images first."
+      },
+      "code": {
+        "insertImage": "Insert image",
+        "insertSample": "Fill in a sample"
+      },
+      "samples": {
+        "heroTitle": "Now open",
+        "heroText": "Describe your promotion here.",
+        "helpTitle": "Before you buy",
+        "helpText": "Describe delivery times and support here.",
+        "footerText": "Add your support hours and contact details here."
+      },
+      "preview": {
+        "title": "Live preview",
+        "device": "Preview device",
+        "desktop": "Desktop",
+        "mobile": "Mobile",
+        "reload": "Reload preview",
+        "hint": "The preview uses the products and store name of the address you're on now. You can click through to product pages."
       }
     },
     "products": {

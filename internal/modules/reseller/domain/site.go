@@ -39,7 +39,7 @@ type SiteConfig struct {
 	SEOJSON          jsonmap.JSON `gorm:"type:json" json:"seo_json"`
 	FooterLinksJSON  jsonmap.JSON `gorm:"type:json" json:"footer_links_json"`
 	NavConfigJSON    jsonmap.JSON `gorm:"type:json" json:"nav_config_json"`
-	ThemeJSON        jsonmap.JSON `gorm:"type:json" json:"theme_json"`
+	ThemeJSON        jsonmap.JSON `gorm:"type:json" json:"theme_json"` // 内容结构见 SiteThemeState
 	CreatedAt        time.Time    `gorm:"index" json:"created_at"`
 	UpdatedAt        time.Time    `gorm:"index" json:"updated_at"`
 	DeletedAt        *time.Time   `gorm:"index" json:"-"`
@@ -53,4 +53,40 @@ func (SiteConfig) TableName() string { return "reseller_site_configs" }
 type SiteConfigListItem struct {
 	SiteConfig
 	Domains []Domain `gorm:"foreignKey:ResellerID;references:ResellerID" json:"-"`
+}
+
+// SiteTheme 是代理站的一份页面风格：以某套内置模板为底，叠加配色、样式和页面区块。
+// 空字段表示沿用内置模板；Base 为空表示跟随主站当前模板。
+type SiteTheme struct {
+	Base      string       `json:"base"`
+	ColorMode string       `json:"color_mode"`
+	Radius    string       `json:"radius"`
+	Font      string       `json:"font"`
+	Light     ThemePalette `json:"light"`
+	Dark      ThemePalette `json:"dark"`
+	CSS       string       `json:"css"`
+	Blocks    ThemeBlocks  `json:"blocks"`
+}
+
+// ThemePalette 是一种明暗模式下可调整的颜色，格式为 #rrggbb。
+type ThemePalette struct {
+	Accent  string `json:"accent"`
+	Page    string `json:"page"`
+	Surface string `json:"surface"`
+	Text    string `json:"text"`
+}
+
+// ThemeBlocks 是可插入固定位置的 HTML 区块，入库前已按白名单过滤。
+type ThemeBlocks struct {
+	HomeTop    string `json:"home_top"`
+	HomeBottom string `json:"home_bottom"`
+	Footer     string `json:"footer"`
+}
+
+// SiteThemeState 是 SiteConfig.ThemeJSON 的内容：编辑中的草稿、线上版本和可回退的上一版。
+type SiteThemeState struct {
+	Draft       *SiteTheme `json:"draft,omitempty"`
+	Published   *SiteTheme `json:"published,omitempty"`
+	Previous    *SiteTheme `json:"previous,omitempty"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
 }

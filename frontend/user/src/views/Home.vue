@@ -1,7 +1,7 @@
 <template>
   <div class="home-page min-h-screen bg-background text-foreground">
     <!-- Hero：banner，卡片模式下右侧并排最新动态 -->
-    <section v-if="showHeroSection" class="relative z-10 pt-24">
+    <section v-if="showHeroSection" class="relative z-10 pt-[var(--page-top,6rem)]">
       <div class="container mx-auto grid gap-4 px-4 lg:grid-cols-12">
         <div v-if="bannerLoading" class="theme-skeleton" :class="[bannerSizeClass, showNewsPanel ? 'lg:col-span-8' : 'lg:col-span-12']"></div>
         <div
@@ -94,7 +94,7 @@
 
     <ProductCatalog
       class="pb-14"
-      :class="showHeroSection ? 'pt-5 lg:pt-6' : 'pt-24'"
+      :class="showHeroSection ? 'pt-5 lg:pt-6' : 'pt-[var(--page-top,6rem)]'"
       :layout="isListMode ? 'list' : 'grid'"
       @category-name="seoCategoryName = $event"
     />

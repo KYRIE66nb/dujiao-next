@@ -250,7 +250,12 @@
     "guestOrders": "游客查单",
     "logout": "退出",
     "selectLanguage": "选择语言",
-    "more": "更多"
+    "more": "更多",
+    "languages": {
+      "zh-CN": "简体中文",
+      "zh-TW": "繁體中文",
+      "en-US": "English"
+    }
   },
   "toast": {
     "addedToCart": "已加入购物车"
@@ -1453,6 +1458,7 @@
       "apply": "开通申请",
       "domains": "域名管理",
       "site": "店铺设置",
+      "theme": "页面风格",
       "products": "商品定价",
       "orders": "销售订单",
       "finance": "财务概览",
@@ -1581,6 +1587,158 @@
         "support": "客服",
         "seo": "SEO",
         "announcement": "公告"
+      }
+    },
+    "theme": {
+      "title": "页面风格",
+      "description": "给自己的店铺换一套页面：先选内置风格，再改颜色、加区块，也可以上传自己的风格包。发布之前，顾客看到的还是原来的页面。",
+      "live": "店铺现在用的是「{name}」，{time} 更新",
+      "status": {
+        "live": "已发布",
+        "unpublished": "有修改未发布",
+        "unsaved": "有修改未保存",
+        "none": "还没有自定义"
+      },
+      "actions": {
+        "save": "保存草稿",
+        "publish": "发布",
+        "rollback": "换回上一版",
+        "download": "下载当前风格",
+        "upload": "上传风格包",
+        "reload": "载入最新内容"
+      },
+      "messages": {
+        "saved": "草稿已保存",
+        "published": "已发布，店铺页面已更新",
+        "rolledBack": "已换回上一版",
+        "uploaded": "风格包已存为草稿，看过预览再发布",
+        "reviewFirst": "有内容被去掉了，请看过预览后再点一次发布"
+      },
+      "notices": {
+        "removed": "以下内容不允许使用，已自动去掉",
+        "ignored": "风格包里这些文件没有用到"
+      },
+      "discard": {
+        "title": "放弃未保存的修改？",
+        "message": "页面上还没保存的修改会丢失。"
+      },
+      "presets": {
+        "title": "选择风格",
+        "classic": {
+          "name": "经典",
+          "description": "圆角卡片、墨色按钮，适合各类商品"
+        },
+        "vault": {
+          "name": "数字保险库",
+          "description": "靛蓝大横幅和圆润字体，适合礼品卡、会员"
+        },
+        "atelier": {
+          "name": "精密科技",
+          "description": "悬浮导航、居中搜索，适合软件授权"
+        },
+        "market": {
+          "name": "货架",
+          "description": "左侧分类、双列清单，适合商品很多的店"
+        },
+        "arcade": {
+          "name": "街机",
+          "description": "深色底、大封面、切角色块，适合游戏点卡"
+        },
+        "follow": {
+          "name": "系统默认",
+          "description": "平台更换默认风格时跟着换"
+        }
+      },
+      "package": {
+        "title": "风格包",
+        "description": "下载当前风格，在电脑上改好再传回来。上传后先存为草稿，不会直接上线。",
+        "guideTitle": "风格包里有什么",
+        "files": {
+          "manifest": "内置风格、颜色、圆角、字体和默认明暗",
+          "css": "自定义样式",
+          "homeTop": "首页顶部区块",
+          "homeBottom": "首页底部区块",
+          "footer": "页脚上方区块",
+          "images": "样式和区块里用到的图片，用相对路径引用，例如 images/banner.png。以前传过的图片会写成 /uploads/ 地址，保留原样就行，不用重新放进来"
+        },
+        "rules": "ZIP 格式，不超过 10MB。包里没有的文件会沿用现有草稿。脚本、表单、内嵌网页和外部图片不能使用。"
+      },
+      "editor": {
+        "title": "编辑内容",
+        "look": "外观",
+        "blocks": "页面区块",
+        "css": "自定义 CSS"
+      },
+      "colors": {
+        "title": "颜色",
+        "accent": "主色",
+        "accentHint": "按钮、选中的分类、链接",
+        "page": "页面背景",
+        "pageHint": "整个页面的底色",
+        "surface": "卡片背景",
+        "surfaceHint": "商品卡片、弹窗、输入框",
+        "text": "文字",
+        "textHint": "标题和正文，次要文字会自动变浅",
+        "reset": "还原",
+        "lowContrast": "文字和背景的颜色太接近，顾客可能看不清。"
+      },
+      "radius": {
+        "title": "圆角",
+        "default": "风格默认",
+        "sharp": "直角",
+        "soft": "小圆角",
+        "round": "大圆角"
+      },
+      "font": {
+        "title": "字体",
+        "default": "风格默认",
+        "system": "系统黑体",
+        "serif": "宋体",
+        "rounded": "圆体",
+        "mono": "等宽"
+      },
+      "mode": {
+        "title": "顾客首次打开时",
+        "default": "系统默认",
+        "light": "浅色",
+        "dark": "深色",
+        "system": "跟随设备"
+      },
+      "blocks": {
+        "title": "区块位置",
+        "home_top": "首页顶部",
+        "home_topHint": "显示在首页商品列表上方，适合放横幅或活动说明。",
+        "home_bottom": "首页底部",
+        "home_bottomHint": "显示在首页商品列表下方，适合放购买须知。",
+        "footer": "页脚上方",
+        "footerHint": "显示在首页、商品页、购物车等页面的页脚上方。",
+        "placeholder": "在这里写 HTML，留空则不显示",
+        "rules": "支持标题、段落、图片、链接、列表和表格，可以写 style。脚本、表单、内嵌网页和外部图片保存时会去掉。"
+      },
+      "css": {
+        "title": "自定义 CSS",
+        "placeholder": ".storefront-block h2 {'{'}\n  letter-spacing: 0.02em;\n{'}'}",
+        "hooks": "商品卡片用 .storefront-product 选中，页面区块用 .storefront-block。颜色写 var(--ui-accent) 会跟着外观里的主色变。",
+        "rules": "对首页、商品页、购物车和说明页生效。登录、结算、支付和订单页只跟随上面设置的颜色。不能使用 {'@'}import 和外部地址，图片请先上传。"
+      },
+      "code": {
+        "insertImage": "插入图片",
+        "insertSample": "填入示例"
+      },
+      "samples": {
+        "heroTitle": "新店开张",
+        "heroText": "在这里写活动内容。",
+        "helpTitle": "购买须知",
+        "helpText": "在这里写发货时间和售后说明。",
+        "footerText": "在这里写客服时间和联系方式。"
+      },
+      "preview": {
+        "title": "实时预览",
+        "device": "预览设备",
+        "desktop": "电脑",
+        "mobile": "手机",
+        "reload": "重新加载预览",
+        "hint": "预览用的是当前网址下的商品和店名，可以直接点进商品页查看。"
       }
     },
     "products": {

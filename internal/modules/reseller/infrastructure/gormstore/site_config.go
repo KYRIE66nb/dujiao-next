@@ -8,15 +8,37 @@ import (
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 
 	"gorm.io/gorm"
 )
+
+// withSiteConfigLock 让同一分销商的站点配置写入依次执行。
+// 首次保存时配置行还不存在，没有行可锁，因此锁分销商资料行。
+func (r *Store) withSiteConfigLock(resellerID uint, run func(tx *Store) error) error {
+	return r.transaction(func(tx *Store) error {
+		if _, err := tx.GetProfileForUpdate(resellerID); err != nil {
+			return err
+		}
+		return run(tx)
+	})
+}
 
 // UpsertSiteConfig 创建或恢复分销站点配置。
 func (r *Store) UpsertSiteConfig(input resellerdomain.SiteConfig) (*resellerdomain.SiteConfig, error) {
 	if input.ResellerID == 0 {
 		return nil, errors.New("invalid reseller site config")
 	}
+	var saved *resellerdomain.SiteConfig
+	err := r.withSiteConfigLock(input.ResellerID, func(tx *Store) (err error) {
+		saved, err = tx.upsertSiteConfig(input)
+		return err
+	})
+	return saved, err
+}
+
+// upsertSiteConfig 只能在 withSiteConfigLock 内调用。
+func (r *Store) upsertSiteConfig(input resellerdomain.SiteConfig) (*resellerdomain.SiteConfig, error) {
 	now := time.Now()
 	var existing resellerdomain.SiteConfig
 	err := r.db.Unscoped().Where("reseller_id = ?", input.ResellerID).First(&existing).Error
@@ -40,13 +62,47 @@ func (r *Store) UpsertSiteConfig(input resellerdomain.SiteConfig) (*resellerdoma
 	existing.SEOJSON = input.SEOJSON
 	existing.FooterLinksJSON = input.FooterLinksJSON
 	existing.NavConfigJSON = input.NavConfigJSON
-	existing.ThemeJSON = input.ThemeJSON
+	query := r.db.Unscoped()
+	if existing.DeletedAt != nil {
+		// 恢复被重置过的配置时不带回旧风格
+		existing.ThemeJSON = input.ThemeJSON
+	} else {
+		// 页面风格由 UpdateSiteTheme 单独维护，保存站点配置不能覆盖它
+		query = query.Omit("ThemeJSON")
+	}
 	existing.DeletedAt = nil
 	existing.UpdatedAt = now
-	if err := r.db.Unscoped().Save(&existing).Error; err != nil {
+	if err := query.Save(&existing).Error; err != nil {
 		return nil, err
 	}
 	return &existing, nil
+}
+
+// UpdateSiteTheme 只更新页面风格字段；尚无站点配置时创建一条空配置来承载。
+func (r *Store) UpdateSiteTheme(resellerID uint, change func(current jsonmap.JSON) (jsonmap.JSON, error)) error {
+	if resellerID == 0 {
+		return errors.New("invalid reseller site theme")
+	}
+	return r.withSiteConfigLock(resellerID, func(tx *Store) error {
+		config, err := tx.GetSiteConfigByResellerID(resellerID)
+		if err != nil {
+			return err
+		}
+		var current jsonmap.JSON
+		if config != nil {
+			current = config.ThemeJSON
+		}
+		theme, err := change(current)
+		if err != nil {
+			return err
+		}
+		if config == nil {
+			_, err = tx.upsertSiteConfig(resellerdomain.SiteConfig{ResellerID: resellerID, ThemeJSON: theme})
+			return err
+		}
+		return tx.db.Model(&resellerdomain.SiteConfig{}).Where("id = ?", config.ID).
+			Updates(map[string]interface{}{"theme_json": theme, "updated_at": time.Now()}).Error
+	})
 }
 
 // GetSiteConfigByResellerID 按分销商资料 ID 获取站点配置。

@@ -544,6 +544,9 @@ const (
 	StorefrontTemplateClassic = "classic"
 	StorefrontTemplateVault   = "vault"
 	StorefrontTemplateAtelier = "atelier"
+	// 以下两套只在代理站「页面风格」中提供
+	StorefrontTemplateMarket  = "market"
+	StorefrontTemplateArcade  = "arcade"
 	StorefrontTemplateDefault = StorefrontTemplateClassic
 )
 

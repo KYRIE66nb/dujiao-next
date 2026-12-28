@@ -250,6 +250,7 @@
               <AtelierProductCard
                 v-for="product in group.products"
                 :key="product.id"
+                class="storefront-product"
                 :product="product"
                 :category-name="group.categoryName"
                 row
@@ -263,6 +264,7 @@
             <AtelierProductCard
               v-for="product in group.products"
               :key="product.id"
+              class="storefront-product"
               :product="product"
               :category-name="group.categoryName"
               @click="goToProduct"

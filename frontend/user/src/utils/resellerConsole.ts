@@ -5,6 +5,7 @@ export type ResellerModuleKey =
   | 'dashboard'
   | 'domains'
   | 'site'
+  | 'theme'
   | 'products'
   | 'orders'
   | 'finance'
@@ -30,6 +31,7 @@ const activeModules: ResellerModuleKey[] = [
   'dashboard',
   'domains',
   'site',
+  'theme',
   'products',
   'orders',
   'finance',
@@ -43,6 +45,7 @@ const pathModuleMap: Record<string, ResellerModuleKey> = {
   apply: 'apply',
   domains: 'domains',
   site: 'site',
+  theme: 'theme',
   products: 'products',
   orders: 'orders',
   finance: 'finance',
