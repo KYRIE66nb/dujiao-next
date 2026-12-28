@@ -242,7 +242,6 @@
               aria-hidden="true"
             >
               <span>{{ t('bottomNav.products') }}</span>
-              <span>{{ t('productDetail.fulfillmentLabel') }}</span>
               <span>{{ t('quickBuy.stock') }}</span>
               <span class="text-right">{{ t('products.price') }}</span>
               <span></span>
