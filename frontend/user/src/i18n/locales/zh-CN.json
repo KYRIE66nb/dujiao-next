@@ -1611,7 +1611,8 @@
         "publish": "发布",
         "rollback": "换回上一版",
         "download": "下载当前风格",
-        "upload": "上传风格包"
+        "upload": "上传风格包",
+        "reload": "载入最新内容"
       },
       "messages": {
         "saved": "草稿已保存",

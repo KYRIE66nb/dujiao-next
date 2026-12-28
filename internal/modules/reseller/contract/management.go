@@ -65,7 +65,9 @@ type SiteConfigRepository interface {
 type SiteThemeRepository interface {
 	GetProfileByUserID(userID uint) (*resellerdomain.Profile, error)
 	GetSiteConfigByResellerID(resellerID uint) (*resellerdomain.SiteConfig, error)
-	SaveSiteTheme(resellerID uint, theme jsonmap.JSON) error
+	// UpdateSiteTheme 锁定该分销商后读出当前风格，交给 change 算出新值并写回。
+	// change 返回错误时不写入；它在事务内执行，不能访问数据库或外部服务。
+	UpdateSiteTheme(resellerID uint, change func(current jsonmap.JSON) (jsonmap.JSON, error)) error
 }
 
 // ManagementStore 是入驻/审批/域名管理用例所需的持久化与事务端口。

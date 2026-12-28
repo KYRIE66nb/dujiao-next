@@ -1663,7 +1663,8 @@
         "publish": "發布",
         "rollback": "換回上一版",
         "download": "下載目前風格",
-        "upload": "上傳風格包"
+        "upload": "上傳風格包",
+        "reload": "載入最新內容"
       },
       "messages": {
         "saved": "草稿已儲存",

@@ -1,7 +1,11 @@
 package gormstore
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +17,7 @@ import (
 
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/glebarez/sqlite"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -366,5 +371,95 @@ func TestResellerRepositoryUpdateProfileAndDomain(t *testing.T) {
 	}
 	if loadedDomain == nil || loadedDomain.Status != resellerdomain.DomainStatusActive || loadedDomain.VerificationStatus != resellerdomain.DomainVerificationVerified {
 		t.Fatalf("domain was not updated: %+v", loadedDomain)
+	}
+}
+
+func TestConcurrentSiteConfigWritesKeepEachOther(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) {
+		// 与生产一致：文件库，写连接只有一个
+		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "reseller.db")), &gorm.Config{})
+		if err != nil {
+			t.Fatalf("open sqlite failed: %v", err)
+		}
+		pool, err := db.DB()
+		if err != nil {
+			t.Fatalf("get sqlite pool failed: %v", err)
+		}
+		pool.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = pool.Close() })
+		assertConcurrentSiteConfigWrites(t, db)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		dsn := os.Getenv("TEST_POSTGRES_DSN")
+		if dsn == "" {
+			t.Skip("skip postgres integration test: TEST_POSTGRES_DSN is empty")
+		}
+		db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		if err != nil {
+			t.Fatalf("open postgres failed: %v", err)
+		}
+		assertConcurrentSiteConfigWrites(t, db)
+	})
+}
+
+func assertConcurrentSiteConfigWrites(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&userdomain.User{}); err != nil {
+		t.Fatalf("migrate users failed: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate reseller failed: %v", err)
+	}
+	repo := New(db)
+	suffix := time.Now().UnixNano()
+	// 首次保存时还没有配置行，两个请求同时写入最容易互相覆盖
+	for round := range 50 {
+		profile := seedResellerProfile(t, db, fmt.Sprintf("first-save-%d-%d@example.test", suffix, round))
+		writes := []func() error{
+			func() error {
+				_, err := repo.UpsertSiteConfig(resellerdomain.SiteConfig{ResellerID: profile.ID, SiteName: "Shop", Logo: "/logo.png"})
+				return err
+			},
+			func() error {
+				return repo.UpdateSiteTheme(profile.ID, func(jsonmap.JSON) (jsonmap.JSON, error) {
+					return jsonmap.JSON{"draft": map[string]interface{}{"base": "arcade"}}, nil
+				})
+			},
+		}
+		errs := make([]error, len(writes))
+		var wg sync.WaitGroup
+		for i, write := range writes {
+			wg.Go(func() { errs[i] = write() })
+		}
+		wg.Wait()
+		row, err := repo.GetSiteConfigByResellerID(profile.ID)
+		if errs[0] != nil || errs[1] != nil || err != nil || row == nil {
+			t.Fatalf("round %d: save failed: config=%v theme=%v read=%v", round, errs[0], errs[1], err)
+		}
+		if row.SiteName != "Shop" || row.Logo != "/logo.png" || len(row.ThemeJSON) == 0 {
+			t.Fatalf("round %d: one save overwrote the other: %+v", round, row)
+		}
+	}
+
+	// 已有配置行时，同时修改也必须逐个基于最新内容
+	profile := seedResellerProfile(t, db, fmt.Sprintf("counter-%d@example.test", suffix))
+	const writers = 20
+	errs := make([]error, writers)
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			errs[i] = repo.UpdateSiteTheme(profile.ID, func(current jsonmap.JSON) (jsonmap.JSON, error) {
+				count, _ := current["count"].(float64)
+				return jsonmap.JSON{"count": count + 1}, nil
+			})
+		})
+	}
+	wg.Wait()
+	row, err := repo.GetSiteConfigByResellerID(profile.ID)
+	if err := errors.Join(append(errs, err)...); err != nil {
+		t.Fatalf("concurrent theme updates failed: %v", err)
+	}
+	if row.ThemeJSON["count"] != float64(writers) {
+		t.Fatalf("lost updates: got %v, want %d", row.ThemeJSON["count"], writers)
 	}
 }

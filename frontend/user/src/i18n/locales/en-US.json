@@ -1663,7 +1663,8 @@
         "publish": "Publish",
         "rollback": "Restore previous version",
         "download": "Download current style",
-        "upload": "Upload style package"
+        "upload": "Upload style package",
+        "reload": "Load latest version"
       },
       "messages": {
         "saved": "Draft saved",

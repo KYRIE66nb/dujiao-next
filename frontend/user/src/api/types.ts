@@ -336,7 +336,8 @@ export interface StorefrontThemeData {
 }
 
 export interface ResellerThemeSnapshotData {
-    can_edit: boolean
+    /** 标识这份内容，修改时原样带回，后端据此发现别处已经改过 */
+    revision: string
     draft: StorefrontThemeData
     published: StorefrontThemeData | null
     published_at: string | null

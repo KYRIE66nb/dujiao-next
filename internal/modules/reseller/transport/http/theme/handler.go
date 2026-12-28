@@ -23,11 +23,16 @@ const maxDraftBodyBytes = 1 << 20
 // ThemeService 是接口层依赖的页面风格用例。
 type ThemeService interface {
 	Get(userID uint) (*sitetheme.Snapshot, error)
-	SaveDraft(userID uint, theme resellerdomain.SiteTheme) (*sitetheme.Snapshot, error)
-	ImportPackage(userID uint, data []byte) (*sitetheme.Snapshot, error)
+	SaveDraft(userID uint, revision string, theme resellerdomain.SiteTheme) (*sitetheme.Snapshot, error)
+	ImportPackage(userID uint, revision string, data []byte) (*sitetheme.Snapshot, error)
 	ExportPackage(userID uint) ([]byte, error)
-	Publish(ctx context.Context, userID uint) (*sitetheme.Snapshot, error)
-	Rollback(ctx context.Context, userID uint) (*sitetheme.Snapshot, error)
+	Publish(ctx context.Context, userID uint, revision string) (*sitetheme.Snapshot, error)
+	Rollback(ctx context.Context, userID uint, revision string) (*sitetheme.Snapshot, error)
+}
+
+// revisionInput 是编辑页看到的版本，见 sitetheme.Snapshot.Revision。
+type revisionInput struct {
+	Revision string `json:"revision"`
 }
 
 // Handler 处理当前登录代理对自己店铺风格的读写。
@@ -64,13 +69,16 @@ func (h *Handler) Get(c *gin.Context) {
 // SaveDraft 保存草稿。
 func (h *Handler) SaveDraft(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDraftBodyBytes)
-	var theme resellerdomain.SiteTheme
-	if err := c.ShouldBindJSON(&theme); err != nil {
+	var input struct {
+		revisionInput
+		resellerdomain.SiteTheme
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
 		ginutil.RespondBindError(c, err)
 		return
 	}
 	h.respond(c, "error.save_failed", func(userID uint) (*sitetheme.Snapshot, error) {
-		return h.themes.SaveDraft(userID, theme)
+		return h.themes.SaveDraft(userID, input.Revision, input.SiteTheme)
 	})
 }
 
@@ -102,7 +110,7 @@ func (h *Handler) ImportPackage(c *gin.Context) {
 		return
 	}
 	h.respond(c, "error.upload_failed", func(userID uint) (*sitetheme.Snapshot, error) {
-		return h.themes.ImportPackage(userID, data)
+		return h.themes.ImportPackage(userID, c.PostForm("revision"), data)
 	})
 }
 
@@ -123,15 +131,22 @@ func (h *Handler) ExportPackage(c *gin.Context) {
 
 // Publish 发布草稿。
 func (h *Handler) Publish(c *gin.Context) {
-	h.respond(c, "error.save_failed", func(userID uint) (*sitetheme.Snapshot, error) {
-		return h.themes.Publish(c.Request.Context(), userID)
-	})
+	h.respondLive(c, h.themes.Publish)
 }
 
 // Rollback 回退到上一版。
 func (h *Handler) Rollback(c *gin.Context) {
+	h.respondLive(c, h.themes.Rollback)
+}
+
+func (h *Handler) respondLive(c *gin.Context, action func(ctx context.Context, userID uint, revision string) (*sitetheme.Snapshot, error)) {
+	var input revisionInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
 	h.respond(c, "error.save_failed", func(userID uint) (*sitetheme.Snapshot, error) {
-		return h.themes.Rollback(c.Request.Context(), userID)
+		return action(c.Request.Context(), userID, input.Revision)
 	})
 }
 
@@ -157,6 +172,8 @@ func respondThemeError(c *gin.Context, err error, fallbackKey string) {
 			message = i18n.Sprintf(i18n.ResolveLocale(c), validation.Key, validation.Args...)
 		}
 		ginutil.RespondErrorWithMsg(c, response.CodeBadRequest, message, nil)
+	case errors.Is(err, sitetheme.ErrRevisionConflict):
+		ginutil.RespondError(c, response.CodeConflict, "error.reseller_theme_conflict", nil)
 	case errors.Is(err, sitetheme.ErrNothingToRollback):
 		ginutil.RespondError(c, response.CodeBadRequest, "error.reseller_theme_nothing_to_rollback", nil)
 	case errors.Is(err, resellercontract.ErrNotOpened):

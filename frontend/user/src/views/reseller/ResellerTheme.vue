@@ -32,7 +32,12 @@
 
       <Alert v-if="error" variant="destructive">
         <CircleAlert class="h-4 w-4" />
-        <AlertDescription>{{ error }}</AlertDescription>
+        <AlertDescription>
+          <p>{{ error }}</p>
+          <Button v-if="conflicted" type="button" variant="outline" size="sm" class="mt-2" :disabled="busy || loading" @click="reload">
+            {{ t('resellerConsole.theme.actions.reload') }}
+          </Button>
+        </AlertDescription>
       </Alert>
       <Alert v-for="notice in notices" :key="notice.title">
         <Info class="h-4 w-4" />
@@ -122,6 +127,8 @@ const { confirm } = useConfirmDialog()
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+// 别处已经改过这份风格，需要先载入最新内容
+const conflicted = ref(false)
 const snapshot = ref<ResellerThemeSnapshotData | null>(null)
 const draft = ref<StorefrontThemeData>(normalizeStorefrontTheme(null))
 const mode = ref<'light' | 'dark'>('light')
@@ -165,11 +172,13 @@ const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.m
 const run = async (action: () => Promise<void>) => {
   busy.value = true
   error.value = ''
+  conflicted.value = false
   try {
     await action()
   } catch (err) {
     // 后端会说明是哪一行、哪个文件不合规，原样展示
     error.value = messageOf(err)
+    conflicted.value = (err as { statusCode?: number }).statusCode === 409
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } finally {
     busy.value = false
@@ -195,7 +204,10 @@ const pickBase = (base: string) => {
   if (draft.value.color_mode !== colorMode) syncPreviewMode()
 }
 
-const saveDraft = async () => accept((await resellerAPI.saveThemeDraft(draft.value)).data.data)
+// 每次修改都带上页面当前这份内容的版本，别处改过时由后端拒绝，不会互相覆盖
+const revision = () => snapshot.value?.revision ?? ''
+
+const saveDraft = async () => accept((await resellerAPI.saveThemeDraft(draft.value, revision())).data.data)
 
 const save = () => run(async () => {
   await saveDraft()
@@ -211,7 +223,7 @@ const publish = () => run(async () => {
       return
     }
   }
-  accept((await resellerAPI.publishTheme()).data.data)
+  accept((await resellerAPI.publishTheme(revision())).data.data)
   toast.success(t('resellerConsole.theme.messages.published'))
 })
 
@@ -220,10 +232,17 @@ const confirmDiscard = () => !dirty.value || confirm({
   message: t('resellerConsole.theme.discard.message'),
 })
 
+const reload = async () => {
+  if (!(await confirmDiscard())) return
+  await load()
+  error.value = ''
+  conflicted.value = false
+}
+
 const rollback = async () => {
   if (!(await confirmDiscard())) return
   await run(async () => {
-    accept((await resellerAPI.rollbackTheme()).data.data)
+    accept((await resellerAPI.rollbackTheme(revision())).data.data)
     syncPreviewMode()
     toast.success(t('resellerConsole.theme.messages.rolledBack'))
   })
@@ -235,7 +254,7 @@ const onPackage = async (event: Event) => {
   input.value = ''
   if (!file || !(await confirmDiscard())) return
   await run(async () => {
-    accept((await resellerAPI.uploadThemePackage(file)).data.data)
+    accept((await resellerAPI.uploadThemePackage(file, revision())).data.data)
     syncPreviewMode()
     toast.success(t('resellerConsole.theme.messages.uploaded'))
   })
@@ -245,6 +264,8 @@ const download = () => run(async () => {
   // 导出的是服务端草稿，先把页面上的修改存进去
   if (dirty.value) await saveDraft()
   const { data } = await resellerAPI.downloadThemePackage()
+  // 业务错误也是 HTTP 200，只是内容为 JSON，不能当成 ZIP 存下来
+  if (data.type.includes('json')) throw new Error(JSON.parse(await data.text()).msg)
   const url = URL.createObjectURL(data)
   const link = document.createElement('a')
   link.href = url

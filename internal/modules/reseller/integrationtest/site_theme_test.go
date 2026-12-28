@@ -38,13 +38,18 @@ func TestSiteThemeSurvivesSiteConfigSavesAndClearsOnReset(t *testing.T) {
 	}
 
 	// 还没有站点配置时也能先发布风格
-	if _, err := themes.SaveDraft(user.ID, resellerdomain.SiteTheme{Base: "arcade"}); err != nil {
+	opened, err := themes.Get(user.ID)
+	if err != nil {
+		t.Fatalf("open theme failed: %v", err)
+	}
+	draft, err := themes.SaveDraft(user.ID, opened.Revision, resellerdomain.SiteTheme{Base: "arcade"})
+	if err != nil {
 		t.Fatalf("save draft failed: %v", err)
 	}
 	if got := template(); got != "classic" {
 		t.Fatalf("draft must not be live, got %v", got)
 	}
-	if _, err := themes.Publish(ctx, user.ID); err != nil {
+	if _, err := themes.Publish(ctx, user.ID, draft.Revision); err != nil {
 		t.Fatalf("publish failed: %v", err)
 	}
 	if got := template(); got != "arcade" {
